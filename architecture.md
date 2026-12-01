@@ -433,11 +433,12 @@ LLM outputs and judges are non-deterministic, and temperature can't be pinned. A
 1. **Paired comparison:** the same 300 cases on both sides. Compute per-case deltas, not just a difference of means.
 2. **Bootstrap 95% CI** on the mean delta (10k resamples, about 1 second CPU).
 3. **Noise band** per metric, learned from the baseline's repeats and the nightly runs. A regression must exceed `max(threshold, noise_band)`.
-4. **Verdict per metric:**
-   - `FAIL`: the CI's upper bound is still below `-max_drop`. The regression is real and big enough.
-   - `WARN`: the point estimate is past the threshold but the CI crosses it. Adds a comment, doesn't block. With `eval:full` labelling, the job auto re-runs with repeats=3.
+4. **Verdict per metric** (as implemented in `src/evalgate/compare.py`):
+   - `FAIL`: the mean paired delta is past the effective threshold **and** the 95% CI excludes zero. The regression is both material and real.
+   - `WARN`: the mean is past the threshold but the CI includes zero (likely noise). Comments but doesn't block; re-run with `--repeats 3`.
+   - `IMPROVED`: the mean is past the threshold in the good direction and the CI excludes zero.
+   - Absolute floors or ceilings (`abs_floor` / `abs_ceiling`) FAIL on the candidate's value alone.
    - `PASS`: otherwise.
-   - `IMPROVED`: the CI's lower bound is above `+max_drop`. Highlighted in the comment.
 5. **Per-case flips:** list the cases that went PASS→FAIL. Above `max_new_failures` is a FAIL even if averages hold. This catches "fixed 10 easy ones, broke 10 security ones".
 6. **Overall:** any hard_fail or metric FAIL means ❌. Only WARNs means ✅ with a warning. Too much missing data means ⚠️ INCONCLUSIVE, which blocks and asks for a re-run.
 

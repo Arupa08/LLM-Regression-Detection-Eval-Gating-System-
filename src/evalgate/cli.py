@@ -29,6 +29,10 @@ def _git(*args: str) -> str:
         return ""
 
 
+def _n(v: float | None) -> str:
+    return "n/a" if v is None else f"{v:.3f}"
+
+
 def _fail(msg: str, code: int = 2) -> None:
     typer.secho(msg, fg=typer.colors.RED, err=True)
     raise typer.Exit(code)
@@ -160,6 +164,101 @@ def golden_schema(golden_dir: Path = typer.Option(paths.GOLDEN_DIR, "--golden"))
     path = golden_dir / "schemas" / "case.schema.json"
     path.write_text(json.dumps(GoldenCase.model_json_schema(), indent=2) + "\n", encoding="utf-8")
     typer.echo(f"wrote {path}")
+
+
+# ----------------------------------------------------------------------------- compare / gate
+
+
+@app.command()
+def compare(
+    baseline: Path = typer.Option(paths.BASELINES_DIR / "main.json", help="Baseline results JSON"),
+    candidate: Path = typer.Option(paths.RESULTS_DIR / "run.json", help="Candidate results JSON"),
+    policy: Path = typer.Option(paths.CONFIG_DIR / "thresholds.yaml", help="Gating policy"),
+    labels: str = typer.Option("", help="Comma-separated PR labels (e.g. eval:skip-cost-gate)"),
+    out: Path = typer.Option(paths.RESULTS_DIR / "compare.json"),
+    report: Path = typer.Option(paths.RESULTS_DIR / "report.md", help="Markdown PR comment output"),
+) -> None:
+    """Compare candidate vs baseline, write compare.json + report.md, exit 0 pass / 1 fail / 2 inconclusive."""
+    from evalgate.compare import compare as do_compare
+    from evalgate.config import read_yaml
+    from evalgate.report.markdown import render
+
+    comp = do_compare(_load_run(baseline), _load_run(candidate), read_yaml(policy),
+                      {l.strip() for l in labels.split(",") if l.strip()})
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(comp.model_dump_json(indent=2), encoding="utf-8")
+    md = render(comp)
+    report.write_text(md, encoding="utf-8")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(md + "\n")
+    color = {0: typer.colors.GREEN, 1: typer.colors.RED, 2: typer.colors.YELLOW}[comp.exit_code]
+    typer.secho(f"verdict: {comp.verdict.value}  ({len(comp.flips)} flips, report -> {report})", fg=color)
+    for m in comp.metric_checks:
+        if m.status.value in ("FAIL", "WARN"):
+            typer.echo(f"  {m.status.value:<5} {m.scope}/{m.metric}: {_n(m.baseline)} -> {_n(m.candidate)} {m.note}")
+    for c in comp.hard_checks + comp.perf_checks:
+        if c.status.value in ("FAIL", "WARN"):
+            typer.echo(f"  {c.status.value:<5} {c.name}: {c.baseline} -> {c.candidate} ({c.limit}) {c.note}")
+    for r in comp.incompatibilities + comp.inconclusive_reasons:
+        typer.echo(f"  INCONCLUSIVE: {r}")
+    raise typer.Exit(comp.exit_code)
+
+
+@app.command("check-baseline")
+def check_baseline(
+    baseline: Path = typer.Option(paths.BASELINES_DIR / "main.json"),
+    golden_dir: Path = typer.Option(paths.GOLDEN_DIR, "--golden"),
+    config_dir: Path = typer.Option(paths.CONFIG_DIR),
+    judge: Optional[bool] = typer.Option(None, "--judge/--no-judge"),
+) -> None:
+    """Exit 0 if the baseline is comparable with the current golden set + judge, 3 if a dual run is needed."""
+    if not baseline.exists():
+        typer.echo(f"no baseline at {baseline}: dual run needed")
+        raise typer.Exit(3)
+    base = _load_run(baseline)
+    golden = load_golden(golden_dir)
+    problems = []
+    if base.meta.golden.sha256 != golden.sha256:
+        problems.append(f"golden changed: baseline v{base.meta.golden.version} vs current v{golden.version}")
+    jc = load_judge_config(config_dir / "judge.yaml", enabled=judge)
+    if jc.enabled:
+        from evalgate.metrics.geval_rubrics import RUBRIC_VERSION
+
+        jc.rubric_version = RUBRIC_VERSION
+        bj = base.meta.judge
+        if not bj.enabled:
+            problems.append("baseline has no judge scores")
+        else:
+            for f in ("model", "judge_version", "rubric_version", "effort_simple", "effort_rubric"):
+                if getattr(bj, f) != getattr(jc, f):
+                    problems.append(f"judge {f}: {getattr(bj, f)} -> {getattr(jc, f)}")
+    if problems:
+        for p in problems:
+            typer.echo(f"  - {p}")
+        typer.echo("dual run needed")
+        raise typer.Exit(3)
+    typer.echo(f"baseline {base.meta.run_id} is comparable")
+
+
+@app.command("promote-baseline")
+def promote_baseline(
+    run_file: Path = typer.Argument(..., help="A full (non-sampled) run to become the new baseline"),
+    baseline: Path = typer.Option(paths.BASELINES_DIR / "main.json"),
+    history: bool = typer.Option(True, help="Also snapshot to baselines/history/<sha>.json"),
+) -> None:
+    """Install a run as the main-branch baseline."""
+    run_ = _load_run(run_file)
+    if run_.meta.sampled:
+        _fail("refusing to promote a sampled run to baseline")
+    baseline.parent.mkdir(parents=True, exist_ok=True)
+    text = run_.model_dump_json(indent=1)
+    baseline.write_text(text, encoding="utf-8")
+    if history:
+        h = baseline.parent / "history" / f"{run_.meta.git_sha[:12] or run_.meta.run_id}.json"
+        h.parent.mkdir(parents=True, exist_ok=True)
+        h.write_text(text, encoding="utf-8")
+    typer.echo(f"baseline <- {run_.meta.run_id} ({len(run_.per_case)} cases)")
 
 
 def _load_run(path: Path) -> RunResult:
