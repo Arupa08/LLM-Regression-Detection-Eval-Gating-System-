@@ -1,0 +1,181 @@
+"""Judge calibration: how well do LLM-judge scores agree with human labels?
+
+Workflow
+  1. `evalgate calibrate sheet --run results/run.json --sample 80`  -> calibration/to_label.jsonl
+  2. Two humans fill `human_score` (0..1) per (case, metric) using the same rubric
+     and save as calibration/human_labels/<rater>.jsonl
+  3. `evalgate calibrate report --run results/run.json`  -> agreement report + suggested thresholds
+
+Labels are tied to `output_sha256`, so a label only counts for the exact output it was
+given on. Stale labels (the output changed) are reported, not silently reused.
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from evalgate.models import RunResult
+
+KAPPA_OK = 0.6
+SPEARMAN_OK = 0.7
+LOWER_IS_BETTER = {"hallucination"}
+
+
+# ----------------------------------------------------------------------------- stats
+
+
+def _rank(x: np.ndarray) -> np.ndarray:
+    order = x.argsort(kind="mergesort")
+    ranks = np.empty(len(x), dtype=float)
+    ranks[order] = np.arange(len(x), dtype=float)
+    # average ranks for ties
+    for v in np.unique(x):
+        idx = np.where(x == v)[0]
+        if len(idx) > 1:
+            ranks[idx] = ranks[idx].mean()
+    return ranks
+
+
+def spearman(a: list[float], b: list[float]) -> float | None:
+    if len(a) < 3:
+        return None
+    ra, rb = _rank(np.asarray(a, float)), _rank(np.asarray(b, float))
+    if ra.std() == 0 or rb.std() == 0:
+        return None
+    return float(np.corrcoef(ra, rb)[0, 1])
+
+
+def cohen_kappa(a: list[bool], b: list[bool]) -> float | None:
+    n = len(a)
+    if n == 0:
+        return None
+    po = sum(x == y for x, y in zip(a, b)) / n
+    pa, pb = sum(a) / n, sum(b) / n
+    pe = pa * pb + (1 - pa) * (1 - pb)
+    if pe == 1:
+        return 1.0 if po == 1 else 0.0
+    return (po - pe) / (1 - pe)
+
+
+# ----------------------------------------------------------------------------- labels
+
+
+def load_labels(label_dir: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for f in sorted(label_dir.glob("*.jsonl")):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                if row.get("human_score") is not None:
+                    row.setdefault("rater", f.stem)
+                    rows.append(row)
+    return rows
+
+
+def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: int, seed: int = 0) -> list[dict[str, Any]]:
+    """Stratified (by category) sample of judged items for humans to label."""
+    from evalgate.metrics.llm_judge import render_expected, render_input
+
+    rng = np.random.default_rng(seed)
+    by_cat: dict[str, list[str]] = defaultdict(list)
+    for cid, c in run.per_case.items():
+        if any(c.metrics.get(m) is not None for m in metrics):
+            by_cat[c.category].append(cid)
+    picked: list[str] = []
+    per_cat = max(1, sample // max(1, len(by_cat)))
+    for cat, ids in sorted(by_cat.items()):
+        ids = sorted(ids)
+        picked += list(rng.choice(ids, size=min(per_cat, len(ids)), replace=False))
+    rows = []
+    for cid in sorted(picked)[:sample]:
+        c, g = run.per_case[cid], golden_by_id.get(cid)
+        for m in metrics:
+            if c.metrics.get(m) is None:
+                continue
+            rows.append({
+                "case_id": cid, "metric": m, "output_sha256": c.output_sha256, "rater": "", "human_score": None,
+                "input": render_input(g) if g else "", "expected": render_expected(g) if g else "",
+                "judge_reason_hidden": True,  # raters label blind to the judge
+            })
+    return rows
+
+
+# ----------------------------------------------------------------------------- report
+
+
+def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str, float]) -> dict[str, Any]:
+    items: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    stale = 0
+    for row in labels:
+        c = run.per_case.get(row["case_id"])
+        if c is None:
+            continue
+        if row.get("output_sha256") and row["output_sha256"] != c.output_sha256:
+            stale += 1
+            continue
+        items[(row["case_id"], row["metric"])].append(row)
+
+    by_metric: dict[str, list[tuple[float, float, list[float]]]] = defaultdict(list)
+    for (cid, metric), rows in items.items():
+        judge = run.per_case[cid].metrics.get(metric)
+        if judge is None:
+            continue
+        humans = [float(r["human_score"]) for r in rows]
+        by_metric[metric].append((judge, statistics.fmean(humans), humans))
+
+    report: dict[str, Any] = {"run_id": run.meta.run_id, "judge": run.meta.judge.model_dump(),
+                              "stale_labels": stale, "metrics": {}}
+    for metric, triples in sorted(by_metric.items()):
+        judge = [t[0] for t in triples]
+        human = [t[1] for t in triples]
+        lower = metric in LOWER_IS_BETTER
+        human_pass = [(h <= 0.5) if lower else (h >= 0.5) for h in human]
+        cur_t = case_pass.get(metric, 0.5)
+        judge_pass = [(j <= cur_t) if lower else (j >= cur_t) for j in judge]
+        k_cur = cohen_kappa(human_pass, judge_pass)
+        best_t, best_k = cur_t, k_cur if k_cur is not None else -1.0
+        for t in np.round(np.arange(0.05, 1.0, 0.05), 2):
+            jp = [(j <= t) if lower else (j >= t) for j in judge]
+            k = cohen_kappa(human_pass, jp)
+            if k is not None and k > best_k + 1e-9:
+                best_t, best_k = float(t), k
+        multi = [t[2] for t in triples if len(t[2]) >= 2]
+        irr = cohen_kappa([h[0] >= 0.5 for h in multi], [h[1] >= 0.5 for h in multi]) if multi else None
+        rho = spearman(judge, human)
+        ok = (k_cur is not None and k_cur >= KAPPA_OK) and (rho is None or rho >= SPEARMAN_OK)
+        report["metrics"][metric] = {
+            "n": len(triples), "spearman": rho, "kappa_at_current_threshold": k_cur,
+            "current_threshold": cur_t, "suggested_threshold": best_t, "kappa_at_suggested": best_k,
+            "inter_rater_kappa": irr, "n_multi_rated": len(multi),
+            "mean_judge": statistics.fmean(judge), "mean_human": statistics.fmean(human),
+            "status": "OK" if ok else "NEEDS_WORK",
+        }
+    return report
+
+
+def render_report(rep: dict[str, Any]) -> str:
+    f = lambda v: "—" if v is None else f"{v:.2f}"  # noqa: E731
+    j = rep["judge"]
+    lines = [
+        f"# Judge calibration report ({rep['run_id']})",
+        "",
+        f"Judge: `{j['model']}` {j['judge_version']}{('/' + j['rubric_version']) if j.get('rubric_version') else ''} · "
+        f"acceptance: κ ≥ {KAPPA_OK}, Spearman ρ ≥ {SPEARMAN_OK} · stale labels skipped: {rep['stale_labels']}",
+        "",
+        "| Metric | n | ρ (judge vs human) | κ @ current | current thr | suggested thr | κ @ suggested | inter-rater κ | Status |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for m, r in rep["metrics"].items():
+        lines.append(
+            f"| {m} | {r['n']} | {f(r['spearman'])} | {f(r['kappa_at_current_threshold'])} | {r['current_threshold']:.2f} "
+            f"| {r['suggested_threshold']:.2f} | {f(r['kappa_at_suggested'])} | {f(r['inter_rater_kappa'])} | {r['status']} |"
+        )
+    lines += ["", "Change `case_pass` thresholds in config/thresholds.yaml only via a reviewed PR that links this report.",
+              "A metric marked NEEDS_WORK should get rubric edits (bump RUBRIC_VERSION) or a different judge effort/model."]
+    return "\n".join(lines) + "\n"

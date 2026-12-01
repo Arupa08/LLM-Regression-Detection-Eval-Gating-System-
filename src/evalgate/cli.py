@@ -19,7 +19,11 @@ from evalgate.models import RunResult
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="LLM regression detection & eval gating.")
 golden_app = typer.Typer(no_args_is_help=True, help="Golden-set maintenance.")
+calib_app = typer.Typer(no_args_is_help=True, help="Judge calibration against human labels.")
+feedback_app = typer.Typer(no_args_is_help=True, help="Failure-feedback loop into the golden set.")
 app.add_typer(golden_app, name="golden")
+app.add_typer(calib_app, name="calibrate")
+app.add_typer(feedback_app, name="feedback")
 
 
 def _git(*args: str) -> str:
@@ -260,6 +264,100 @@ def promote_baseline(
         h.parent.mkdir(parents=True, exist_ok=True)
         h.write_text(text, encoding="utf-8")
     typer.echo(f"baseline <- {run_.meta.run_id} ({len(run_.per_case)} cases)")
+
+
+# ----------------------------------------------------------------------------- calibration
+
+
+@calib_app.command("sheet")
+def calibrate_sheet(
+    run_file: Path = typer.Option(paths.RESULTS_DIR / "run.json", "--run"),
+    golden_dir: Path = typer.Option(paths.GOLDEN_DIR, "--golden"),
+    sample: int = typer.Option(80, help="Cases to sample (stratified by category)"),
+    metric: list[str] = typer.Option([], help="Metrics to label (default: all judge metrics in the run)"),
+    out: Path = typer.Option(Path("calibration") / "to_label.jsonl"),
+) -> None:
+    """Export a blind labelling sheet for human raters."""
+    from evalgate.calibration import make_sheet
+
+    run_ = _load_run(run_file)
+    metrics = metric or run_.meta.judge.metrics
+    rows = make_sheet(run_, load_golden(golden_dir).by_id(), metrics, sample)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    typer.echo(f"wrote {len(rows)} items to label -> {out}  (fill human_score 0..1 and rater, save under calibration/human_labels/)")
+
+
+@calib_app.command("report")
+def calibrate_report(
+    run_file: Path = typer.Option(paths.RESULTS_DIR / "run.json", "--run"),
+    labels: Path = typer.Option(Path("calibration") / "human_labels"),
+    policy: Path = typer.Option(paths.CONFIG_DIR / "thresholds.yaml"),
+    out_dir: Path = typer.Option(Path("calibration") / "reports"),
+) -> None:
+    """Judge-vs-human agreement (Spearman, Cohen's kappa) and suggested thresholds."""
+    from evalgate.calibration import calibrate, load_labels, render_report
+    from evalgate.config import read_yaml
+
+    run_ = _load_run(run_file)
+    rows = load_labels(labels)
+    if not rows:
+        _fail(f"no labelled rows in {labels}")
+    rep = calibrate(run_, rows, read_yaml(policy).get("case_pass", {}))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = run_.meta.run_id
+    (out_dir / f"{stem}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
+    md = render_report(rep)
+    (out_dir / f"{stem}.md").write_text(md, encoding="utf-8")
+    typer.echo(md)
+
+
+# ----------------------------------------------------------------------------- feedback loop
+
+
+@feedback_app.command("collect")
+def feedback_collect(
+    run_file: Optional[Path] = typer.Option(None, "--run", help="Collect failing cases from an eval run"),
+    production: Optional[Path] = typer.Option(None, help="JSONL of production reviews with negative feedback"),
+    case: list[str] = typer.Option([], "--case", help="Specific case ids (with --run)"),
+    golden_dir: Path = typer.Option(paths.GOLDEN_DIR, "--golden"),
+    policy: Path = typer.Option(paths.CONFIG_DIR / "thresholds.yaml"),
+) -> None:
+    """Write golden-set candidates to golden/candidates/ for human triage."""
+    from evalgate.config import read_yaml
+    from evalgate.feedback.promote import collect_from_production, collect_from_run, write_candidates
+
+    golden = load_golden(golden_dir)
+    if run_file:
+        rows = collect_from_run(_load_run(run_file), golden.by_id(), read_yaml(policy).get("case_pass", {}), case or None)
+        tag = "eval-failures"
+    elif production:
+        prod = [json.loads(l) for l in production.read_text(encoding="utf-8").splitlines() if l.strip()]
+        rows = collect_from_production(prod, golden.version)
+        tag = "production"
+    else:
+        _fail("pass --run or --production")
+    if not rows:
+        typer.echo("nothing to collect")
+        return
+    path = write_candidates(rows, golden_dir / "candidates", tag)
+    typer.echo(f"{len(rows)} candidate(s) -> {path}")
+
+
+@feedback_app.command("accept")
+def feedback_accept(
+    candidates: Path = typer.Argument(..., help="Triaged candidates JSONL"),
+    golden_dir: Path = typer.Option(paths.GOLDEN_DIR, "--golden"),
+    keep_secrets: bool = typer.Option(False, help="Skip secret/PII scrubbing (only for synthetic test secrets)"),
+) -> None:
+    """Scrub, dedupe, lint and append triaged candidates; bumps the golden minor version."""
+    from evalgate.feedback.promote import accept
+
+    res = accept(candidates, golden_dir, keep_secrets=keep_secrets)
+    typer.echo(f"accepted {len(res['accepted'])}: {', '.join(res['accepted']) or '-'}  (golden v{res['version']}, "
+               f"{res['redactions']} redaction(s))")
+    for s_ in res["skipped"]:
+        typer.echo(f"  skipped {s_}")
 
 
 def _load_run(path: Path) -> RunResult:
