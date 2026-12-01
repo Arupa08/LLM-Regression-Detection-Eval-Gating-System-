@@ -22,7 +22,11 @@ write_failure_report() {
 <!-- evalgate-report -->
 ## 🧪 Eval Gate: ❔ INCONCLUSIVE
 
-The $1 eval run failed before it could be scored (see the workflow log: model server down, missing key, or too many errors).
+The $1 eval run failed before it could be scored (see the workflow log: model server down, missing key,
+unpullable model, or too many errors).
+
+If this PR changes the provider/model and \`main\` has no stored baseline, the base config may not be
+runnable here. Review manually, merge, and let **eval-baseline** create \`baselines/main.json\` on main.
 MD
   if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "exit_code=2" >> "$GITHUB_OUTPUT"; fi
   exit 0
