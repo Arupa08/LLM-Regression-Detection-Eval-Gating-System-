@@ -1,0 +1,60 @@
+name: eval-baseline
+
+# After an eval-relevant merge to main, re-run the full golden set (3 repeats -> noise band)
+# and open an auto-merging PR that updates baselines/main.json.
+#
+# Note: PRs opened with the default GITHUB_TOKEN do not trigger other workflows, so required
+# checks never report on them. Add a fine-grained PAT or GitHub App token as the
+# BASELINE_BOT_TOKEN secret (contents + pull-requests: write) so the bot PR can auto-merge.
+
+on:
+  push:
+    branches: [main]
+    paths: ["prompts/**", "config/**", "golden/**", "src/**", "Dockerfile", "requirements.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: eval-baseline
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.BASELINE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Build eval image
+        run: docker build -t evalgate:main .
+      - name: Full run (3 repeats)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          docker run --rm -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp -e ANTHROPIC_API_KEY -e GITHUB_SHA \
+            evalgate:main run --quiet --repeats 3 --out results/main.json
+          docker run --rm -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp evalgate:main promote-baseline results/main.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-baseline-${{ github.sha }}
+          path: results/
+      - name: Open baseline PR
+        env:
+          GH_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet -- baselines/; then echo "baseline unchanged"; exit 0; fi
+          branch="bot/eval-baseline-${GITHUB_SHA::7}"
+          git config user.name "evalgate-bot"
+          git config user.email "evalgate-bot@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add baselines/
+          git commit -m "chore(eval): update baseline for ${GITHUB_SHA::7}"
+          git push -u origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(eval): update baseline for ${GITHUB_SHA::7}" \
+            --body "Automated baseline refresh after ${GITHUB_SHA} (full golden set, 3 repeats)."
+          gh pr merge "$branch" --auto --squash || echo "::warning::enable 'Allow auto-merge' in repo settings, or merge the baseline PR manually"

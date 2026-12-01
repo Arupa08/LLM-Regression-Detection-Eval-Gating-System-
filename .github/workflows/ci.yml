@@ -1,0 +1,65 @@
+name: ci
+
+# Free checks on every push/PR: unit tests, golden-set lint, and a gate self-test that
+# proves the gate PASSes on no-change and FAILs on an injected regression (stub target,
+# no API calls).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: Install
+        run: |
+          pip install -r requirements.lock
+          pip install --no-deps -e .
+          pip install "pytest>=8" "pytest-asyncio>=0.23"
+      - name: Unit tests
+        run: pytest -q
+      - name: Golden set lint + manifest hash
+        run: evalgate golden validate
+      - name: Gate self-test (stub target)
+        run: |
+          set -u
+          evalgate run --target stub --no-judge --quiet --repeats 3 --no-cache --out results/base.json
+          evalgate promote-baseline results/base.json --baseline results/self_baseline.json --no-history
+
+          evalgate run --target stub --no-judge --quiet --no-cache --out results/same.json
+          evalgate compare --baseline results/self_baseline.json --candidate results/same.json \
+            --out results/c_same.json --report results/r_same.md \
+            || { echo "::error::gate failed on an unchanged config"; exit 1; }
+
+          evalgate run --target stub --no-judge --quiet --no-cache --inject recall_drop:0.4 --out results/bad.json
+          set +e
+          evalgate compare --baseline results/self_baseline.json --candidate results/bad.json \
+            --out results/c_bad.json --report results/r_bad.md
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then echo "::error::gate did not FAIL on an injected regression (exit $code)"; exit 1; fi
+          echo "gate self-test OK"
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t evalgate:ci .
+      - name: Smoke run in container
+        run: docker run --rm -v "$PWD:/work" -u "$(id -u)" evalgate:ci run --target stub --no-judge --quiet --no-cache --out results/docker.json

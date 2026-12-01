@@ -1,0 +1,6 @@
+# Changes to what "good" means need an owner's review.
+/golden/                 @Arupa08
+/config/thresholds.yaml  @Arupa08
+/config/judge.yaml       @Arupa08
+/baselines/              @Arupa08
+/src/evalgate/compare.py @Arupa08

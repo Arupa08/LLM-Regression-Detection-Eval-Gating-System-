@@ -1,0 +1,47 @@
+name: eval-nightly
+
+# Drift monitoring: re-run main with repeats and compare against the committed baseline.
+# Catches provider-side model drift and judge drift (nothing in the repo changed, scores did).
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build eval image
+        run: docker build -t evalgate:nightly .
+      - name: Run + compare with baseline
+        id: drift
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          EG="docker run --rm -v $PWD:/work -u $(id -u) -e HOME=/tmp -e ANTHROPIC_API_KEY -e GITHUB_SHA evalgate:nightly"
+          $EG run --quiet --repeats 3 --out results/nightly.json
+          set +e
+          $EG compare --baseline baselines/main.json --candidate results/nightly.json \
+            --out results/compare.json --report results/report.md
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+          cat results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-nightly-${{ github.run_id }}
+          path: results/
+      - name: Open / update drift issue
+        if: steps.drift.outputs.exit_code == '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          title="Eval drift detected on main"
+          num=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" --body-file results/report.md
+          else gh issue create --title "$title" --body-file results/report.md; fi

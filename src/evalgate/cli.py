@@ -48,6 +48,7 @@ def run(
     effort: Optional[str] = typer.Option(None, help="Override effort"),
     prompt_version: Optional[str] = typer.Option(None, help="Override prompt version (default: manifest active)"),
     config_dir: Path = typer.Option(paths.CONFIG_DIR, help="Directory with models.yaml, judge.yaml, pricing.yaml"),
+    models_config: Optional[Path] = typer.Option(None, help="System-under-test config (default: <config-dir>/models.yaml)"),
     prompts_dir: Path = typer.Option(paths.PROMPTS_DIR),
     golden_dir: Path = typer.Option(paths.GOLDEN_DIR, "--golden"),
     sample: Optional[int] = typer.Option(None, help="Deterministic stratified sample size"),
@@ -71,7 +72,7 @@ def run(
     except GoldenSetError as e:
         _fail(f"golden set invalid: {e}")
     overrides = {"target": target, "app_model": model, "effort": effort, "prompt_version": prompt_version}
-    cfg = load_run_config(config_dir / "models.yaml", prompts_dir, overrides=overrides)
+    cfg = load_run_config(models_config or config_dir / "models.yaml", prompts_dir, overrides=overrides)
     if inject:
         if cfg.target != "stub":
             _fail("--inject only works with --target stub")

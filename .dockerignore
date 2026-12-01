@@ -1,0 +1,9 @@
+.venv
+.git
+.cache
+results
+baselines
+golden
+calibration
+tests
+**/__pycache__

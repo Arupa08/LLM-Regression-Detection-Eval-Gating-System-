@@ -1,0 +1,118 @@
+name: eval-gate
+
+# The merge gate. Make the "eval-gate / gate" check REQUIRED in branch protection.
+# It always reports: success when nothing eval-relevant changed, otherwise the verdict.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: eval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true   # a new push cancels the old (paid) run
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+      fork: ${{ steps.diff.outputs.fork }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          FORCE: ${{ contains(github.event.pull_request.labels.*.name, 'eval:force') }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          changed=$(git diff --name-only "$BASE"..."$HEAD")
+          echo "$changed"
+          if [ "$FORCE" = "true" ] || echo "$changed" | grep -qE '^(prompts/|config/|golden/|src/|Dockerfile$|requirements\.lock$)'; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "fork=$FORK" >> "$GITHUB_OUTPUT"
+
+  eval:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.fork != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      exit_code: ${{ steps.gate.outputs.exit_code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check out PR base (for dual runs)
+        run: git worktree add .base "${{ github.event.pull_request.base.sha }}"
+      - name: Build eval image
+        run: docker build -t evalgate:pr .
+      - name: Run eval + compare
+        id: gate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          REPEATS: ${{ contains(github.event.pull_request.labels.*.name, 'eval:full') && 3 || 1 }}
+          BASE_DIR: .base
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::error::ANTHROPIC_API_KEY secret is not set"; exit 1; fi
+          export EG="docker run --rm -v $PWD:/work -u $(id -u) -e HOME=/tmp -e ANTHROPIC_API_KEY \
+            -e GITHUB_SHA=${{ github.event.pull_request.head.sha }} -e GITHUB_HEAD_REF \
+            -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID evalgate:pr"
+          scripts/ci_eval.sh
+          cat results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-pr${{ github.event.pull_request.number }}
+          path: results/
+          retention-days: 30
+      - name: Post / update sticky PR comment
+        if: always() && hashFiles('results/report.md') != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- evalgate-report -->';
+            let body = fs.readFileSync('results/report.md', 'utf8');
+            if (body.length > 60000) body = body.slice(0, 60000) + '\n\n_…truncated; see the workflow artifact._';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find(c => c.user.type === 'Bot' && c.body && c.body.startsWith(marker));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  gate:
+    needs: [changes, eval]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decide
+        env:
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+          FORK: ${{ needs.changes.outputs.fork }}
+          EVAL_RESULT: ${{ needs.eval.result }}
+          EXIT_CODE: ${{ needs.eval.outputs.exit_code }}
+        run: |
+          if [ "$RELEVANT" != "true" ]; then echo "No eval-relevant changes: gate passes."; exit 0; fi
+          if [ "$FORK" = "true" ]; then
+            echo "::error::Fork PRs can't use the API key. A maintainer must push the branch to this repo to run the gate."; exit 1
+          fi
+          if [ "$EVAL_RESULT" != "success" ]; then echo "::error::eval job $EVAL_RESULT"; exit 1; fi
+          case "$EXIT_CODE" in
+            0) echo "Gate PASS";;
+            1) echo "::error::Gate FAIL: regressions past thresholds (see PR comment)"; exit 1;;
+            2) echo "::error::Gate INCONCLUSIVE: too many errors or incomparable runs; re-run"; exit 1;;
+            *) echo "::error::unexpected gate exit code '$EXIT_CODE'"; exit 1;;
+          esac
