@@ -1,8 +1,10 @@
 """Target that calls an LLM directly with the versioned prompt, mirroring the app's own call.
 
 Providers:
-  * ollama / groq / gemini / openai_compat: OpenAI-compatible chat.completions with a JSON
-    schema response_format, temperature + seed for deterministic decoding
+  * ollama: native /api/chat with `format: <schema>` (schema-constrained decoding),
+    temperature + seed for deterministic decoding
+  * groq / gemini / openai_compat: OpenAI-compatible chat.completions with a JSON-schema
+    response_format
   * anthropic: Claude Messages API with structured outputs and explicit effort
 
 This is what gates prompt/model PRs before the Code Review Assistant has a deployable
@@ -72,7 +74,29 @@ class LLMDirectTarget:
     async def run(self, case: GoldenCase, config: RunConfig, repeat: int = 0) -> TargetOutput:
         if config.provider == "anthropic":
             return await self._run_anthropic(case, config)
+        if config.provider == "ollama":
+            return await self._run_ollama(case, config, repeat)
         return await self._run_openai_compat(case, config, repeat)
+
+    # -- Ollama (native structured outputs) ----------------------------------------------
+
+    async def _run_ollama(self, case: GoldenCase, config: RunConfig, repeat: int) -> TargetOutput:
+        from evalgate.llm.ollama_native import achat
+
+        system, user = self._messages(case, config)
+        seed = None if config.seed is None else config.seed + repeat
+        t0 = time.perf_counter()
+        res = await achat(config.app_model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                          schema=self.schema(), temperature=config.temperature, seed=seed,
+                          max_tokens=config.max_tokens, base_url=config.base_url)
+        latency_ms = (time.perf_counter() - t0) * 1000
+        stop_reason = "max_tokens" if res.finish == "length" else "end_turn"
+        return TargetOutput(
+            raw_text=res.text,
+            parsed=try_json(_strip_fences(res.text)) if stop_reason == "end_turn" else None,
+            latency_ms=round(latency_ms, 1), input_tokens=res.prompt_tokens, output_tokens=res.completion_tokens,
+            stop_reason=stop_reason, model=res.model,
+        )
 
     # -- OpenAI-compatible (Ollama, Groq, Gemini, ...) -----------------------------------
 

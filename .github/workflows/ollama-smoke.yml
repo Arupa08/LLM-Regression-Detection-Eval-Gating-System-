@@ -65,6 +65,7 @@ jobs:
               if c["status"] != "OK":
                   print("   reason:", c["reasons"].get("status"), "| raw:", repr(c["reasons"].get("raw_excerpt", ""))[:300])
           assert rates["error_rate"] == 0, "target errors"
+          assert rates["schema_valid_rate"] >= 0.75, "outputs not schema-valid (structured outputs not enforced?)"
           assert rates["judge_error_pct"] <= 25, "too many judge errors"
           assert any(k in r["aggregate"]["global"] for k in ("faithfulness", "geval_issue_recall")), "no judge scores"
           print("smoke OK")

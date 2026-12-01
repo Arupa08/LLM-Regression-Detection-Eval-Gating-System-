@@ -105,21 +105,57 @@ def ofakes(monkeypatch):
     return fa, fs
 
 
-def test_ollama_target_request_is_deterministic_json_schema(golden, ofakes):
-    fa, _ = ofakes
+@pytest.fixture
+def ollama_fake(monkeypatch):
+    """Capture calls to Ollama's native /api/chat and answer schema-valid JSON."""
+    import json as _json
+
+    from evalgate.llm import ollama_native
+    from fake_anthropic import _fill
+
+    calls: list = []
+
+    def respond(model, messages, *, schema=None, **kw):
+        calls.append({"model": model, "messages": messages, "schema": schema, **kw})
+        if schema is None:
+            text = "plain answer"
+        elif "findings" in schema.get("properties", {}):
+            text = _json.dumps(REVIEW)
+        else:
+            text = _json.dumps(_fill(schema, schema.get("$defs", {})))
+        return ollama_native.ChatResult(text=text, finish="stop", prompt_tokens=900, completion_tokens=200, model=model)
+
+    async def arespond(*a, **kw):
+        return respond(*a, **kw)
+
+    monkeypatch.setattr(ollama_native, "achat", arespond)
+    monkeypatch.setattr(ollama_native, "chat", respond)
+    return calls
+
+
+def test_ollama_target_uses_native_schema_constrained_decoding(golden, ollama_fake):
     cfg = RunConfig(target="llm_direct", provider="ollama", app_model="qwen2.5-coder:7b",
                     prompt_version="v1", prompt_name="code_review")
     target = LLMDirectTarget(prompts_dir=ROOT / "prompts", schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json")
     out = asyncio.run(target.run(golden.by_id()["cr-0001"], cfg, repeat=1))
-    req = fa.log[-1]
-    assert req["model"] == "qwen2.5-coder:7b"
-    assert req["temperature"] == 0.0 and req["seed"] == 43  # seed offset by repeat
-    assert req["response_format"]["type"] == "json_schema"
-    assert req["messages"][0]["role"] == "system"
+    call = ollama_fake[-1]
+    assert call["model"] == "qwen2.5-coder:7b"
+    assert call["temperature"] == 0.0 and call["seed"] == 43  # seed offset by repeat
+    assert call["schema"]["required"] == ["summary", "verdict", "findings"]  # full schema -> `format`
+    assert call["messages"][0]["role"] == "system"
     assert out.parsed == REVIEW and out.output_tokens == 200 and out.stop_reason == "end_turn"
 
 
-def test_ollama_judge_runs_all_metrics(golden, ofakes):
+def test_ollama_native_payload_and_url():
+    from evalgate.llm.ollama_native import _payload, native_root
+
+    assert native_root("http://localhost:11434/v1") == "http://localhost:11434"
+    body = _payload("m", [{"role": "user", "content": "x"}], {"type": "object"}, 0.0, 7, 512)
+    assert body["format"] == {"type": "object"} and body["stream"] is False
+    assert body["options"] == {"temperature": 0.0, "seed": 7, "num_predict": 512}
+
+
+def test_ollama_judge_runs_all_metrics(golden, ollama_fake):
     from evalgate.metrics.llm_judge import build_judge_fn
 
     names = ["faithfulness", "answer_relevancy", "hallucination", "geval_issue_recall", "geval_precision"]
@@ -128,6 +164,26 @@ def test_ollama_judge_runs_all_metrics(golden, ofakes):
     scores, reasons, cost = asyncio.run(fn(golden.by_id()["cr-0005"], out))
     assert not {k: v for k, v in reasons.items() if v.startswith("JUDGE_ERROR")}
     assert set(scores) == set(names) and cost == 0.0  # local model: free
+    assert all(c["model"] == "llama3.1:8b" for c in ollama_fake)
+
+
+def test_openai_compat_target_and_judge(golden, ofakes, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    fa, _ = ofakes
+    cfg = RunConfig(target="llm_direct", provider="openai_compat", app_model="local-model",
+                    prompt_version="v1", prompt_name="code_review")
+    target = LLMDirectTarget(prompts_dir=ROOT / "prompts", schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json")
+    out = asyncio.run(target.run(golden.by_id()["cr-0001"], cfg))
+    assert fa.log[-1]["response_format"]["type"] == "json_schema"
+    assert out.parsed == REVIEW
+
+    from evalgate.metrics.llm_judge import build_judge_fn
+
+    fn = build_judge_fn(JudgeConfig(enabled=True, provider="openai_compat", model="local-judge",
+                                    metrics=["faithfulness", "geval_precision"]), PRICING)
+    scores, reasons, _ = asyncio.run(fn(golden.by_id()["cr-0005"], out))
+    assert not {k: v for k, v in reasons.items() if v.startswith("JUDGE_ERROR")}
+    assert set(scores) == {"faithfulness", "geval_precision"}
 
 
 def test_missing_key_is_a_clear_error(monkeypatch):

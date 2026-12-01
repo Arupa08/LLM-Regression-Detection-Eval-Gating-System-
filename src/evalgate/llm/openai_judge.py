@@ -1,7 +1,8 @@
-"""DeepEval judge backed by any OpenAI-compatible server (Ollama, Groq, Gemini, vLLM, ...).
+"""DeepEval judge backed by Ollama (native structured outputs) or any OpenAI-compatible
+server (Groq, Gemini, vLLM, ...).
 
-Schema-bound calls use `response_format: json_schema`, which Ollama turns into grammar-
-constrained decoding, so even small local models return parseable verdicts. Temperature 0
+Schema-bound calls are constrained to the verdict schema (Ollama `format`, OpenAI-style
+`response_format: json_schema`), so even small local models return parseable verdicts. Temperature 0
 and a fixed seed make local judging close to deterministic, which shrinks the noise band.
 """
 
@@ -92,7 +93,28 @@ class OpenAICompatJudge(DeepEvalBaseLLM):
     def _parse(text: str, schema: type[BaseModel]) -> BaseModel:
         return schema.model_validate_json(_strip(text))
 
+    # -- Ollama native path (schema-constrained decoding) ---------------------------------
+
+    def _native_kwargs(self, schema: type[BaseModel] | None) -> dict[str, Any]:
+        return {"schema": schema.model_json_schema() if schema is not None else None,
+                "temperature": self.settings.temperature, "seed": self.settings.seed,
+                "max_tokens": JUDGE_MAX_TOKENS, "base_url": self.settings.base_url}
+
+    def _native_finish(self, res: Any, schema: type[BaseModel] | None) -> Any:
+        cost = self.pricing.cost(self.model_id, input_tokens=res.prompt_tokens, output_tokens=res.completion_tokens)
+        with self._lock:
+            self.cost_usd += cost
+            self.calls += 1
+        if res.finish == "length":
+            raise RuntimeError("judge output truncated (max_tokens)")
+        return self._parse(res.text, schema) if schema is not None else res.text
+
     def generate(self, prompt: str, schema: type[BaseModel] | None = None, **_: Any) -> Any:
+        if self.settings.provider == "ollama":
+            from evalgate.llm.ollama_native import chat
+
+            res = chat(self.model_id, [{"role": "user", "content": prompt}], **self._native_kwargs(schema))
+            return self._native_finish(res, schema)
         client = openai_sync_client(self.settings)
         text = self._account(client.chat.completions.create(**self._req(prompt, schema)))
         if schema is None:
@@ -104,6 +126,11 @@ class OpenAICompatJudge(DeepEvalBaseLLM):
             return self._parse(text, schema)
 
     async def a_generate(self, prompt: str, schema: type[BaseModel] | None = None, **_: Any) -> Any:
+        if self.settings.provider == "ollama":
+            from evalgate.llm.ollama_native import achat
+
+            res = await achat(self.model_id, [{"role": "user", "content": prompt}], **self._native_kwargs(schema))
+            return self._native_finish(res, schema)
         client = openai_async_client(self.settings)
         text = self._account(await client.chat.completions.create(**self._req(prompt, schema)))
         if schema is None:

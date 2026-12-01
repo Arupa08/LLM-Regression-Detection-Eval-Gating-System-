@@ -12,6 +12,7 @@ dependencies = [
     "typer>=0.12",
     "pyyaml>=6",
     "numpy>=1.26",
+    "httpx2>=2.17",  # Ollama native API (already a dependency of the anthropic/openai SDKs)
 ]
 
 [project.optional-dependencies]
