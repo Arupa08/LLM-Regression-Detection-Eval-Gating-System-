@@ -45,6 +45,17 @@ jobs:
           printf 'provider: ollama\napp_model: %s\n' "$APP_MODEL" > /tmp/smoke-models.yaml
           printf 'provider: ollama\nmodel: %s\n' "$JUDGE_MODEL" > /tmp/smoke-judge.yaml
           scripts/ci_ollama.sh /tmp/smoke-models.yaml /tmp/smoke-judge.yaml
+      - name: Diagnose structured-output enforcement
+        run: |
+          # Does this Ollama version enforce `format` (JSON schema) on /api/chat?
+          body='{"model":"'"$APP_MODEL"'","stream":false,"options":{"temperature":0,"seed":1},
+            "messages":[{"role":"user","content":"Reply with JSON containing only the key name, set to Bob."}],
+            "format":{"type":"object","properties":{"name":{"type":"string"},"zzz_required":{"type":"integer"}},
+                      "required":["name","zzz_required"],"additionalProperties":false}}'
+          curl -s http://localhost:11434/api/chat -d "$body" | python3 -c \
+            "import json,sys; r=json.load(sys.stdin); c=r['message']['content']; print('native format ->', c); \
+             print('ENFORCED' if 'zzz_required' in json.loads(c) else 'NOT ENFORCED')"
+          docker logs ollama 2>&1 | grep -iE "format|grammar|schema|warn|error" | tail -15 || true
       - name: Live run (4 cases, judge on)
         run: |
           docker run --rm --network host -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp \
@@ -62,10 +73,13 @@ jobs:
           for cid, c in r["per_case"].items():
               errs = {k: v for k, v in c["reasons"].items() if v.startswith("JUDGE_ERROR")}
               print(cid, c["status"], {k: v for k, v in c["metrics"].items() if v is not None}, errs or "")
+              if c.get("format_retries"):
+                  print("   needed", c["format_retries"], "repair retry")
               if c["status"] != "OK":
                   print("   reason:", c["reasons"].get("status"), "| raw:", repr(c["reasons"].get("raw_excerpt", ""))[:300])
           assert rates["error_rate"] == 0, "target errors"
-          assert rates["schema_valid_rate"] >= 0.75, "outputs not schema-valid (structured outputs not enforced?)"
+          assert rates["schema_valid_rate"] >= 0.75, "outputs not schema-valid even after the repair retry"
+          print("format_retry_rate:", rates.get("format_retry_rate"))
           assert rates["judge_error_pct"] <= 25, "too many judge errors"
           assert any(k in r["aggregate"]["global"] for k in ("faithfulness", "geval_issue_recall")), "no judge scores"
           print("smoke OK")

@@ -71,22 +71,55 @@ class LLMDirectTarget:
     def schema(self) -> dict[str, Any]:
         return _review_schema(str(self.schema_path))
 
+    def schema_errors(self, parsed: dict[str, Any] | None) -> list[str]:
+        if parsed is None:
+            return ["output is not valid JSON"]
+        from jsonschema import Draft202012Validator
+
+        return [f"{'/'.join(map(str, e.path)) or '(root)'}: {e.message}"
+                for e in Draft202012Validator(self.schema()).iter_errors(parsed)][:5]
+
     async def run(self, case: GoldenCase, config: RunConfig, repeat: int = 0) -> TargetOutput:
         if config.provider == "anthropic":
-            return await self._run_anthropic(case, config)
-        if config.provider == "ollama":
-            return await self._run_ollama(case, config, repeat)
-        return await self._run_openai_compat(case, config, repeat)
+            return await self._run_anthropic(case, config)  # structured outputs are guaranteed
+        call = self._run_ollama if config.provider == "ollama" else self._run_openai_compat
+        out = await call(case, config, repeat)
+        # Like a production app: if the JSON fails validation, retry with the errors (bounded).
+        # Retries are recorded and gated (format_retry_rate), so they can't hide a regression.
+        for _ in range(int(config.target_options.get("format_retries", 1))):
+            if out.stop_reason != "end_turn":
+                break
+            errors = self.schema_errors(out.parsed)
+            if not errors:
+                break
+            fix = await call(case, config, repeat, repair=(out.raw_text, errors))
+            fix.format_retries = out.format_retries + 1
+            fix.latency_ms = round(out.latency_ms + fix.latency_ms, 1)
+            fix.input_tokens += out.input_tokens
+            fix.output_tokens += out.output_tokens
+            out = fix
+        return out
+
+    @staticmethod
+    def _repair_turns(repair: tuple[str, list[str]] | None) -> list[dict[str, str]]:
+        if not repair:
+            return []
+        previous, errors = repair
+        return [{"role": "assistant", "content": previous},
+                {"role": "user", "content": "That JSON does not match the required schema:\n- " + "\n- ".join(errors)
+                 + "\nReturn the corrected JSON object only, with every required field."}]
 
     # -- Ollama (native structured outputs) ----------------------------------------------
 
-    async def _run_ollama(self, case: GoldenCase, config: RunConfig, repeat: int) -> TargetOutput:
+    async def _run_ollama(self, case: GoldenCase, config: RunConfig, repeat: int,
+                          repair: tuple[str, list[str]] | None = None) -> TargetOutput:
         from evalgate.llm.ollama_native import achat
 
         system, user = self._messages(case, config)
         seed = None if config.seed is None else config.seed + repeat
         t0 = time.perf_counter()
-        res = await achat(config.app_model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}, *self._repair_turns(repair)]
+        res = await achat(config.app_model, messages,
                           schema=self.schema(), temperature=config.temperature, seed=seed,
                           max_tokens=config.max_tokens, base_url=config.base_url)
         latency_ms = (time.perf_counter() - t0) * 1000
@@ -100,7 +133,8 @@ class LLMDirectTarget:
 
     # -- OpenAI-compatible (Ollama, Groq, Gemini, ...) -----------------------------------
 
-    def build_openai_request(self, case: GoldenCase, config: RunConfig, repeat: int = 0) -> dict[str, Any]:
+    def build_openai_request(self, case: GoldenCase, config: RunConfig, repeat: int = 0,
+                             repair: tuple[str, list[str]] | None = None) -> dict[str, Any]:
         from evalgate.llm.providers import json_schema_format, sampling_kwargs
 
         system, user = self._messages(case, config)
@@ -110,16 +144,18 @@ class LLMDirectTarget:
         return {
             "model": config.app_model,
             "max_tokens": config.max_tokens,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user},
+                         *self._repair_turns(repair)],
             "response_format": json_schema_format("code_review", self.schema()),
             **kw,
         }
 
-    async def _run_openai_compat(self, case: GoldenCase, config: RunConfig, repeat: int) -> TargetOutput:
+    async def _run_openai_compat(self, case: GoldenCase, config: RunConfig, repeat: int,
+                                 repair: tuple[str, list[str]] | None = None) -> TargetOutput:
         from evalgate.llm.providers import openai_async_client
 
         client = openai_async_client(config)
-        req = self.build_openai_request(case, config, repeat)
+        req = self.build_openai_request(case, config, repeat, repair)
         t0 = time.perf_counter()
         try:
             resp = await client.chat.completions.create(**req)

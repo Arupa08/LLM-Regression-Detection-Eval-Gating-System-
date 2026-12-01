@@ -131,3 +131,11 @@ def test_policy_noise_band_widens_threshold(baseline):
     chk = next(m for m in comp.metric_checks if m.metric == "det_issue_recall" and m.scope == "global")
     assert chk.effective_threshold == pytest.approx(0.9)
     assert chk.status is not Status.FAIL
+
+
+def test_format_retry_rate_is_gated(baseline):
+    cand = run()
+    for c in list(cand.per_case.values())[:5]:
+        c.format_retries = 1.0
+    comp = compare(baseline, cand, POLICY)
+    assert {c.name: c.status for c in comp.hard_checks}["format_retry_rate"] is Status.FAIL

@@ -19,6 +19,7 @@ hard_fail:
   new_schema_failures: {max: 0}
   truncation_rate:     {max_increase: 0.0}
   refusal_rate:        {max: 0.01}
+  format_retry_rate:   {max_increase: 0.05}   # outputs that only validated after a repair retry
 
 metrics:
   # deterministic (always on, free)

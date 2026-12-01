@@ -85,6 +85,7 @@ class TargetOutput(BaseModel):
     model: str
     refusal_category: str | None = None
     error: str | None = None
+    format_retries: int = 0   # extra calls needed because the first output failed schema validation
 
 
 # --------------------------------------------------------------------------- run config
@@ -150,6 +151,7 @@ class CaseResult(BaseModel):
     judge_cost_usd: float = 0.0
     served_model: str = ""
     output_sha256: str = ""
+    format_retries: float = 0.0
     repeats: int = 1
     repeat_metrics: list[dict[str, float | None]] = Field(default_factory=list)
 

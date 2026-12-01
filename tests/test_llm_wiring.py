@@ -194,3 +194,29 @@ def test_missing_key_is_a_clear_error(monkeypatch):
     with pytest.raises(MissingKeyError, match="GROQ_API_KEY"):
         resolve(ProviderSettings(provider="groq"))
     assert resolve(ProviderSettings(provider="ollama"))[1] == "ollama"  # no key needed locally
+
+
+def test_schema_failure_triggers_one_repair_retry(golden, monkeypatch):
+    import json as _json
+
+    from evalgate.llm import ollama_native
+
+    replies = [
+        _json.dumps({"summary": "s", "verdict": "comment",
+                     "findings": [{"file": "a.py", "line": 1, "severity": "low", "type": "style", "explanation": "e"}]}),
+        _json.dumps(REVIEW),
+    ]
+    seen = []
+
+    async def achat(model, messages, **kw):
+        seen.append(messages)
+        return ollama_native.ChatResult(text=replies[len(seen) - 1], finish="stop", prompt_tokens=10,
+                                        completion_tokens=5, model=model)
+
+    monkeypatch.setattr(ollama_native, "achat", achat)
+    cfg = RunConfig(target="llm_direct", provider="ollama", app_model="m", prompt_version="v1")
+    target = LLMDirectTarget(prompts_dir=ROOT / "prompts", schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json")
+    out = asyncio.run(target.run(golden.by_id()["cr-0001"], cfg))
+    assert out.parsed == REVIEW and out.format_retries == 1
+    assert out.input_tokens == 20 and out.output_tokens == 10  # both calls are billed
+    assert "title" in seen[1][-1]["content"]  # the repair turn names the missing field

@@ -105,6 +105,7 @@ def _merge_repeats(case: GoldenCase, reps: list[CaseResult]) -> CaseResult:
         cost_usd=statistics.mean(r.cost_usd for r in reps),
         judge_cost_usd=sum(r.judge_cost_usd for r in reps),
         served_model=first.served_model, output_sha256=first.output_sha256,
+        format_retries=statistics.mean(r.format_retries for r in reps),
         repeats=len(reps), repeat_metrics=[dict(r.metrics) for r in reps],
     )
 
@@ -178,7 +179,7 @@ async def run_eval(
                 case_id=case.id, category=case.category, tags=case.tags, split=case.split,
                 status=status, metrics=metrics, reasons=reasons, latency_ms=out.latency_ms,
                 input_tokens=out.input_tokens, output_tokens=out.output_tokens, cost_usd=cost,
-                judge_cost_usd=judge_cost, served_model=out.model,
+                judge_cost_usd=judge_cost, served_model=out.model, format_retries=out.format_retries,
                 output_sha256=hashlib.sha256(out.raw_text.encode()).hexdigest()[:16],
             )
 
