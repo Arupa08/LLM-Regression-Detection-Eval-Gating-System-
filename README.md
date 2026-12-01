@@ -105,11 +105,11 @@ docker run --rm --network host -v "$PWD:/work" evalgate run --sample 5
 |---|---|
 | 1 Skeleton, golden loader, stub target | ✅ |
 | 2 Deterministic metrics | ✅ |
-| 3 LLM target + DeepEval judge (Ollama / Groq / Gemini / Anthropic) | ✅ code + offline tests; live Ollama smoke test in CI (`ollama-smoke`) pending |
+| 3 LLM target + DeepEval judge (Ollama / Groq / Gemini / Anthropic) | ✅ live-tested against a real Ollama server in CI (`ollama-smoke`: 100% schema-valid, judge scores produced) |
 | 4 G-Eval rubrics | ✅ (rubric r1) |
 | 5 Comparator + gate + PR comment | ✅ |
 | 6 Golden set → 300 cases | ✅ v1.0.0 (BugsInPy + mutations + templates), reproducible build |
-| 7 Docker + GitHub Actions | ✅ (actionlint-clean; Docker flow tested locally) |
+| 7 Docker + GitHub Actions | ✅ ci + ollama-smoke green on GitHub; full PR gate (7B on CPU, 20-case sample) not yet exercised by a real PR |
 | 8 Judge calibration | ✅ tooling; needs ~80 human-labelled items |
 | 9 Nightly + feedback loop | ✅ tooling |
 | 10 Code Review Assistant hookup | ✅ `eval-reusable.yml` + `http` target; waiting on the assistant |
