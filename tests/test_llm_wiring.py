@@ -220,3 +220,17 @@ def test_schema_failure_triggers_one_repair_retry(golden, monkeypatch):
     assert out.parsed == REVIEW and out.format_retries == 1
     assert out.input_tokens == 20 and out.output_tokens == 10  # both calls are billed
     assert "title" in seen[1][-1]["content"]  # the repair turn names the missing field
+
+
+def test_schema_cleanup_keeps_properties_named_like_keywords():
+    """Regression test: stripping the `title` annotation once deleted the `title` PROPERTY,
+    so models were never asked for a field validation required (found by the live smoke test)."""
+    import json as _json
+
+    from evalgate.llm.client import schema_for_structured_output
+
+    raw = _json.loads((ROOT / "tests/fixtures/golden/schemas/review_output.schema.json").read_text())
+    cleaned = schema_for_structured_output({**raw, "title": "Review"})
+    item = cleaned["properties"]["findings"]["items"]
+    assert set(item["required"]) <= set(item["properties"])  # every required field is defined
+    assert "title" in item["properties"] and "title" not in cleaned and "$comment" not in cleaned
