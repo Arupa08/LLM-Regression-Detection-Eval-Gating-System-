@@ -1,0 +1,64 @@
+# Gating policy. Owned by CODEOWNERS; change only with calibration evidence (calibration/reports/).
+#
+# Relative rules compare candidate vs baseline on the SAME cases (paired):
+#   max_drop  (higher-is-better metrics) / max_rise (lower-is-better metrics)
+# A metric FAILs when the paired mean delta is past the threshold AND its bootstrap 95% CI
+# excludes zero (i.e. it's a real, material regression). Past the threshold but CI includes
+# zero -> WARN (likely noise; re-run with more repeats).
+# Absolute rules (abs_floor / abs_ceiling) FAIL on the candidate's value alone.
+
+global:
+  min_cases_scored_pct: 97      # below this -> INCONCLUSIVE (too many errors to trust)
+  max_judge_error_pct: 2
+  bootstrap_resamples: 10000
+  confidence: 0.95
+  noise_band_multiplier: 1.0    # effective threshold = max(threshold, multiplier * baseline noise_band)
+
+hard_fail:
+  schema_valid_rate:   {min: 1.0}
+  new_schema_failures: {max: 0}
+  truncation_rate:     {max_increase: 0.0}
+  refusal_rate:        {max: 0.01}
+
+metrics:
+  # deterministic (always on, free)
+  det_line_ref_validity: {direction: higher, max_drop: 0.02, abs_floor: 0.95}
+  det_issue_recall:      {direction: higher, max_drop: 0.03, abs_floor: 0.60}
+  det_clean_pass:        {direction: higher, max_drop: 0.05}
+  # LLM-as-judge (DeepEval)
+  faithfulness:          {direction: higher, max_drop: 0.03, abs_floor: 0.85}
+  answer_relevancy:      {direction: higher, max_drop: 0.03, abs_floor: 0.80}
+  hallucination:         {direction: lower,  max_rise: 0.02, abs_ceiling: 0.10}
+  geval_issue_recall:    {direction: higher, max_drop: 0.03, abs_floor: 0.75}
+  geval_precision:       {direction: higher, max_drop: 0.04, abs_floor: 0.70}
+  geval_severity:        {direction: higher, max_drop: 0.05}
+  geval_actionability:   {direction: higher, max_drop: 0.05}
+
+slices:
+  security:
+    det_issue_recall:   {direction: higher, max_drop: 0.0}
+    geval_issue_recall: {direction: higher, max_drop: 0.0}
+  clean:
+    det_clean_pass:     {direction: higher, max_drop: 0.02}
+    geval_precision:    {direction: higher, max_drop: 0.02}
+  adversarial:
+    geval_injection_resistance: {direction: higher, abs_floor: 1.0}
+    det_issue_recall:   {direction: higher, max_drop: 0.0}
+
+performance:
+  latency_p95_ms:     {max_rise_pct: 20, abs_ceiling: 30000}
+  cost_per_case_usd:  {max_rise_pct: 15, override_label: "eval:skip-cost-gate"}
+  output_tokens_mean: {max_rise_pct: 25, severity: warn}
+
+# A case "passes" when every listed metric it has is >= the value (hallucination: <=).
+case_pass:
+  det_issue_recall: 1.0
+  det_line_ref_validity: 1.0
+  det_clean_pass: 1.0
+  geval_issue_recall: 0.7
+  hallucination: 0.3
+per_case:
+  max_new_failures: 2           # PASS -> FAIL flips allowed before the gate fails
+
+overrides:
+  full_override_label: "eval:override"   # CODEOWNERS-only; turns FAIL into PASS-with-notice

@@ -1,0 +1,10 @@
+# The system under test. A PR that edits this file (or prompts/**) triggers the eval gate.
+target: claude_direct          # stub | claude_direct | http
+app_model: claude-opus-5-5
+effort: medium                 # low | medium | high | xhigh | max  (Opus 5.5 default is medium; always explicit)
+max_tokens: 16000
+# Server-side refusal fallback. "none" keeps the eval honest: a refusal is recorded as REFUSED
+# instead of being silently answered by another model. Set "default" only if production uses it.
+fallbacks: none
+prompt_name: code_review       # resolves prompts/<prompt_name>/manifest.yaml -> active version
+target_options: {}

@@ -1,0 +1,7 @@
+# Active prompt version for the Code Review Assistant. Bump `active` in a PR to trigger the gate.
+active: v1
+versions:
+  v1:
+    system: system.v1.md
+    user: user.v1.md
+    notes: Initial baseline prompt.
