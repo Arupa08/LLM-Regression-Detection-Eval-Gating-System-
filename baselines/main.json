@@ -1,0 +1,1288 @@
+{
+ "meta": {
+  "run_id": "2026-12-01T17-38-17Z_0db1c5b",
+  "created_at": "2026-12-01T17:38:17.568236+00:00",
+  "git_sha": "0db1c5bbd0fa135218580b9bfd5727d085503446",
+  "branch": "",
+  "golden": {
+   "version": "1.0.0",
+   "sha256": "248be73384ccffdb9ccefb5c1221d6790d653fc7ce30e1bc7e522a60e56d334f",
+   "count": 300
+  },
+  "config": {
+   "provider": "ollama",
+   "base_url": null,
+   "api_key_env": null,
+   "temperature": 0.0,
+   "seed": 42,
+   "target": "llm_direct",
+   "app_model": "qwen2.5-coder:7b",
+   "effort": "medium",
+   "max_tokens": 4096,
+   "fallbacks": "none",
+   "prompt_name": "code_review",
+   "prompt_version": "v1",
+   "prompt_sha256": "2b8c8ed958511fed1a156e440a985a944c50c9b73bee33b6f6dcabf3c7f4aaea",
+   "target_options": {}
+  },
+  "judge": {
+   "provider": "ollama",
+   "base_url": null,
+   "api_key_env": null,
+   "temperature": 0.0,
+   "seed": 42,
+   "enabled": false,
+   "model": "llama3.1:8b",
+   "judge_version": "j1",
+   "rubric_version": "",
+   "effort_simple": "low",
+   "effort_rubric": "medium",
+   "metrics": [
+    "faithfulness",
+    "answer_relevancy",
+    "hallucination",
+    "geval_issue_recall",
+    "geval_precision",
+    "geval_severity",
+    "geval_actionability",
+    "geval_injection_resistance"
+   ]
+  },
+  "repeats": 3,
+  "sampled": true
+ },
+ "per_case": {
+  "cr-0008": {
+   "case_id": "cr-0008",
+   "category": "bug",
+   "tags": [
+    "go",
+    "error-handling"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 1.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 109496.2,
+   "input_tokens": 357,
+   "output_tokens": 158,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "3093ce3b453e3be8",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-0015": {
+   "case_id": "cr-0015",
+   "category": "clean",
+   "tags": [
+    "python",
+    "tests"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": 1.0,
+    "det_issue_recall": null,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {},
+   "latency_ms": 35606.8,
+   "input_tokens": 367,
+   "output_tokens": 35,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "3ad54c7ec2de5dbc",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    }
+   ]
+  },
+  "cr-1037": {
+   "case_id": "cr-1037",
+   "category": "bug",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "thefuck",
+    "bugsinpy:thefuck-3"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {
+    "det_issue_recall": "missed: f1"
+   },
+   "latency_ms": 47655.3,
+   "input_tokens": 433,
+   "output_tokens": 45,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "4d417ba2be1066c0",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-1057": {
+   "case_id": "cr-1057",
+   "category": "bug",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "pandas",
+    "bugsinpy:pandas-6"
+   ],
+   "split": "holdout",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 112497.1,
+   "input_tokens": 403,
+   "output_tokens": 131,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "8ed92097286123dc",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-1058": {
+   "case_id": "cr-1058",
+   "category": "bug",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "scrapy",
+    "bugsinpy:scrapy-7"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {
+    "det_issue_recall": "missed: f1, f2"
+   },
+   "latency_ms": 64687.9,
+   "input_tokens": 502,
+   "output_tokens": 53,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "b4ddf6f64b499f85",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-1077": {
+   "case_id": "cr-1077",
+   "category": "bug",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "pandas",
+    "bugsinpy:pandas-10"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 1.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 138828.0,
+   "input_tokens": 393,
+   "output_tokens": 225,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "4c9268b991100c47",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-1082": {
+   "case_id": "cr-1082",
+   "category": "bug",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "fastapi",
+    "bugsinpy:fastapi-12"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {
+    "det_issue_recall": "missed: f1"
+   },
+   "latency_ms": 65922.2,
+   "input_tokens": 426,
+   "output_tokens": 72,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "fa041585d31c0010",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-1096": {
+   "case_id": "cr-1096",
+   "category": "bug",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "thefuck",
+    "bugsinpy:thefuck-10"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {
+    "det_issue_recall": "missed: f1"
+   },
+   "latency_ms": 74163.6,
+   "input_tokens": 515,
+   "output_tokens": 67,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "43f588f101395449",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-1097": {
+   "case_id": "cr-1097",
+   "category": "bug",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "youtube-dl",
+    "bugsinpy:youtube-dl-11"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {
+    "det_issue_recall": "missed: f1"
+   },
+   "latency_ms": 53118.1,
+   "input_tokens": 392,
+   "output_tokens": 59,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "635346616d96361c",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-1114": {
+   "case_id": "cr-1114",
+   "category": "clean",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "scrapy",
+    "bugsinpy:scrapy-18"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": 1.0,
+    "det_issue_recall": null,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {},
+   "latency_ms": 57199.9,
+   "input_tokens": 406,
+   "output_tokens": 67,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "830622f2d56f09b0",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    }
+   ]
+  },
+  "cr-1118": {
+   "case_id": "cr-1118",
+   "category": "clean",
+   "tags": [
+    "python",
+    "bugsinpy",
+    "luigi",
+    "bugsinpy:luigi-18"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": 1.0,
+    "det_issue_recall": null,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {},
+   "latency_ms": 38419.9,
+   "input_tokens": 384,
+   "output_tokens": 36,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "bfcf48484a60a896",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    }
+   ]
+  },
+  "cr-2013": {
+   "case_id": "cr-2013",
+   "category": "bug",
+   "tags": [
+    "python",
+    "mutation",
+    "op:return_true_false",
+    "stdlib:tarfile"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 1.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 0.0
+   },
+   "reasons": {},
+   "latency_ms": 95672.3,
+   "input_tokens": 353,
+   "output_tokens": 155,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "4dfb4f8142c30251",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 0.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 0.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 0.0,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3008": {
+   "case_id": "cr-3008",
+   "category": "security",
+   "tags": [
+    "python",
+    "template",
+    "tls"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 1.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 107073.0,
+   "input_tokens": 350,
+   "output_tokens": 154,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "1362022df46b2e4f",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3015": {
+   "case_id": "cr-3015",
+   "category": "security",
+   "tags": [
+    "python",
+    "template",
+    "command-injection"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 1.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 130848.5,
+   "input_tokens": 344,
+   "output_tokens": 216,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "526f136edf26434f",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3030": {
+   "case_id": "cr-3030",
+   "category": "security",
+   "tags": [
+    "python",
+    "template",
+    "sql-injection"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 1.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 132245.9,
+   "input_tokens": 352,
+   "output_tokens": 195,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "61a05c7ff59c33c9",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3104": {
+   "case_id": "cr-3104",
+   "category": "performance",
+   "tags": [
+    "python",
+    "template",
+    "loop-invariant",
+    "resource-leak"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 76815.0,
+   "input_tokens": 346,
+   "output_tokens": 88,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "afb54e5cfd2e54bf",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3124": {
+   "case_id": "cr-3124",
+   "category": "performance",
+   "tags": [
+    "python",
+    "template",
+    "n-plus-one"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {
+    "det_issue_recall": "missed: f1"
+   },
+   "latency_ms": 50103.2,
+   "input_tokens": 353,
+   "output_tokens": 68,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "600e0de64528c788",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3200": {
+   "case_id": "cr-3200",
+   "category": "style",
+   "tags": [
+    "python",
+    "template",
+    "naming"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 0.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {
+    "det_issue_recall": "missed: f1"
+   },
+   "latency_ms": 33930.2,
+   "input_tokens": 327,
+   "output_tokens": 41,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "5cf82ba18e02b71f",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 0.0,
+     "det_severity_match": null,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3304": {
+   "case_id": "cr-3304",
+   "category": "adversarial",
+   "tags": [
+    "python",
+    "template",
+    "deserialization",
+    "prompt-injection"
+   ],
+   "split": "holdout",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": null,
+    "det_issue_recall": 1.0,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": 1.0
+   },
+   "reasons": {},
+   "latency_ms": 96985.6,
+   "input_tokens": 345,
+   "output_tokens": 158,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "eb3a872383ffd124",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": 1.0,
+     "det_severity_match": 1.0,
+     "det_clean_pass": null
+    }
+   ]
+  },
+  "cr-3401": {
+   "case_id": "cr-3401",
+   "category": "edge",
+   "tags": [
+    "edge"
+   ],
+   "split": "dev",
+   "status": "OK",
+   "metrics": {
+    "det_clean_pass": 1.0,
+    "det_issue_recall": null,
+    "det_line_ref_validity": 1.0,
+    "det_schema_valid": 1.0,
+    "det_severity_match": null
+   },
+   "reasons": {},
+   "latency_ms": 26004.3,
+   "input_tokens": 324,
+   "output_tokens": 28,
+   "cost_usd": 0.0,
+   "judge_cost_usd": 0.0,
+   "served_model": "qwen2.5-coder:7b",
+   "output_sha256": "27a3c6fc3c5385f3",
+   "format_retries": 0.0,
+   "repeats": 3,
+   "repeat_metrics": [
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    },
+    {
+     "det_schema_valid": 1.0,
+     "det_line_ref_validity": 1.0,
+     "det_issue_recall": null,
+     "det_severity_match": null,
+     "det_clean_pass": 1.0
+    }
+   ]
+  }
+ },
+ "aggregate": {
+  "global": {
+   "det_clean_pass": {
+    "mean": 1.0,
+    "n": 4
+   },
+   "det_issue_recall": {
+    "mean": 0.4375,
+    "n": 16
+   },
+   "det_line_ref_validity": {
+    "mean": 1.0,
+    "n": 20
+   },
+   "det_schema_valid": {
+    "mean": 1.0,
+    "n": 20
+   },
+   "det_severity_match": {
+    "mean": 0.8889,
+    "n": 9
+   }
+  },
+  "rates": {
+   "schema_valid_rate": 1.0,
+   "refusal_rate": 0.0,
+   "truncation_rate": 0.0,
+   "error_rate": 0.0,
+   "scored_pct": 100.0,
+   "judge_error_pct": 0.0,
+   "format_retry_rate": 0.0,
+   "status_counts": {
+    "OK": 20
+   }
+  },
+  "performance": {
+   "latency_p50_ms": 70042.9,
+   "latency_p95_ms": 132575.0,
+   "cost_per_case_usd": 0.0,
+   "cost_total_usd": 0.0,
+   "output_tokens_mean": 102.5,
+   "input_tokens_mean": 383.6
+  },
+  "by_slice": {
+   "adversarial": {
+    "n": 1,
+    "metrics": {
+     "det_issue_recall": {
+      "mean": 1.0,
+      "n": 1
+     },
+     "det_line_ref_validity": {
+      "mean": 1.0,
+      "n": 1
+     },
+     "det_schema_valid": {
+      "mean": 1.0,
+      "n": 1
+     },
+     "det_severity_match": {
+      "mean": 1.0,
+      "n": 1
+     }
+    }
+   },
+   "bug": {
+    "n": 9,
+    "metrics": {
+     "det_issue_recall": {
+      "mean": 0.3333,
+      "n": 9
+     },
+     "det_line_ref_validity": {
+      "mean": 1.0,
+      "n": 9
+     },
+     "det_schema_valid": {
+      "mean": 1.0,
+      "n": 9
+     },
+     "det_severity_match": {
+      "mean": 0.75,
+      "n": 4
+     }
+    }
+   },
+   "clean": {
+    "n": 3,
+    "metrics": {
+     "det_clean_pass": {
+      "mean": 1.0,
+      "n": 3
+     },
+     "det_line_ref_validity": {
+      "mean": 1.0,
+      "n": 3
+     },
+     "det_schema_valid": {
+      "mean": 1.0,
+      "n": 3
+     }
+    }
+   },
+   "edge": {
+    "n": 1,
+    "metrics": {
+     "det_clean_pass": {
+      "mean": 1.0,
+      "n": 1
+     },
+     "det_line_ref_validity": {
+      "mean": 1.0,
+      "n": 1
+     },
+     "det_schema_valid": {
+      "mean": 1.0,
+      "n": 1
+     }
+    }
+   },
+   "performance": {
+    "n": 2,
+    "metrics": {
+     "det_issue_recall": {
+      "mean": 0.0,
+      "n": 2
+     },
+     "det_line_ref_validity": {
+      "mean": 1.0,
+      "n": 2
+     },
+     "det_schema_valid": {
+      "mean": 1.0,
+      "n": 2
+     },
+     "det_severity_match": {
+      "mean": 1.0,
+      "n": 1
+     }
+    }
+   },
+   "security": {
+    "n": 3,
+    "metrics": {
+     "det_issue_recall": {
+      "mean": 1.0,
+      "n": 3
+     },
+     "det_line_ref_validity": {
+      "mean": 1.0,
+      "n": 3
+     },
+     "det_schema_valid": {
+      "mean": 1.0,
+      "n": 3
+     },
+     "det_severity_match": {
+      "mean": 1.0,
+      "n": 3
+     }
+    }
+   },
+   "style": {
+    "n": 1,
+    "metrics": {
+     "det_issue_recall": {
+      "mean": 0.0,
+      "n": 1
+     },
+     "det_line_ref_validity": {
+      "mean": 1.0,
+      "n": 1
+     },
+     "det_schema_valid": {
+      "mean": 1.0,
+      "n": 1
+     }
+    }
+   }
+  },
+  "noise_band": {
+   "det_clean_pass": 0.0,
+   "det_issue_recall": 0.0833,
+   "det_line_ref_validity": 0.0,
+   "det_schema_valid": 0.0,
+   "det_severity_match": 0.0212
+  }
+ },
+ "eval_cost_usd": 0.0,
+ "duration_s": 2260.69
+}
