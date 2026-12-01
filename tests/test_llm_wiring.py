@@ -19,7 +19,7 @@ PRICING = Pricing({"claude-sonnet-5-5": {"input": 2.0, "output": 10.0},
 
 @pytest.fixture(scope="module")
 def golden():
-    return load_golden(ROOT / "golden")
+    return load_golden(ROOT / "tests" / "fixtures" / "golden")
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def test_claude_target_request_shape(golden, fakes):
     fa, _ = fakes
     cfg = RunConfig(target="llm_direct", provider="anthropic", app_model="claude-opus-5-5", effort="medium",
                     prompt_version="v1", prompt_name="code_review")
-    target = LLMDirectTarget(prompts_dir=ROOT / "prompts", schema_path=ROOT / "golden/schemas/review_output.schema.json")
+    target = LLMDirectTarget(prompts_dir=ROOT / "prompts", schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json")
     out = asyncio.run(target.run(golden.by_id()["cr-0001"], cfg))
     req = fa.log[-1]
     assert req["model"] == "claude-opus-5-5"
@@ -109,7 +109,7 @@ def test_ollama_target_request_is_deterministic_json_schema(golden, ofakes):
     fa, _ = ofakes
     cfg = RunConfig(target="llm_direct", provider="ollama", app_model="qwen2.5-coder:7b",
                     prompt_version="v1", prompt_name="code_review")
-    target = LLMDirectTarget(prompts_dir=ROOT / "prompts", schema_path=ROOT / "golden/schemas/review_output.schema.json")
+    target = LLMDirectTarget(prompts_dir=ROOT / "prompts", schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json")
     out = asyncio.run(target.run(golden.by_id()["cr-0001"], cfg, repeat=1))
     req = fa.log[-1]
     assert req["model"] == "qwen2.5-coder:7b"

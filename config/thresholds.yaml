@@ -58,7 +58,8 @@ case_pass:
   geval_issue_recall: 0.7
   hallucination: 0.3
 per_case:
-  max_new_failures: 2           # PASS -> FAIL flips allowed before the gate fails
+  max_new_failures: 2           # PASS -> FAIL flips allowed before the gate fails ...
+  max_new_failures_pct: 2       # ... or this % of compared cases, whichever is larger (300 cases -> 6)
 
 overrides:
   full_override_label: "eval:override"   # CODEOWNERS-only; turns FAIL into PASS-with-notice

@@ -18,9 +18,9 @@ PRICING = Pricing({"stub-oracle": {"input": 4.0, "output": 20.0}})
 
 
 def run(inject=None, repeats=1, cases=None, judge=None):
-    golden = load_golden(ROOT / "golden")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
     cfg = RunConfig(target="stub", app_model="stub-oracle", target_options={"inject": inject or []})
-    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "golden/schemas/review_output.schema.json",
+    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json",
                       sampled=cases is not None)
     return asyncio.run(run_eval(golden, cases or golden.cases, cfg, judge or JudgeConfig(enabled=False), PRICING, opts))
 
@@ -111,7 +111,7 @@ def test_judge_change_is_inconclusive():
 
 
 def test_sampled_candidate_compares_on_overlap(baseline):
-    golden = load_golden(ROOT / "golden")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
     comp = compare(baseline, run(cases=golden.cases[:8]), POLICY)
     assert comp.n_paired == 8
     assert any("sampled" in n for n in comp.notes)

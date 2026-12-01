@@ -11,9 +11,9 @@ PRICING = Pricing({"stub-oracle": {"input": 4.0, "output": 20.0}})
 
 
 def _run(inject=None, repeats=1, judge_fn=None, judge=None):
-    golden = load_golden(ROOT / "golden")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
     cfg = RunConfig(target="stub", app_model="stub-oracle", target_options={"inject": inject or []})
-    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "golden/schemas/review_output.schema.json",
+    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json",
                       judge_metric_names=(judge.metrics if judge else []))
     return asyncio.run(run_eval(golden, golden.cases, cfg, judge or JudgeConfig(enabled=False), PRICING, opts,
                                 judge_fn=judge_fn))
@@ -74,8 +74,8 @@ def test_target_exceptions_become_error_cases():
         async def run(self, case, config, repeat=0):
             raise ConnectionError("ollama not running")
 
-    golden = load_golden(ROOT / "golden")
-    opts = RunOptions(quiet=True, schema_path=ROOT / "golden/schemas/review_output.schema.json")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
+    opts = RunOptions(quiet=True, schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json")
     r = asyncio.run(run_eval(golden, golden.cases, RunConfig(target="stub", app_model="x"),
                              JudgeConfig(enabled=False), PRICING, opts, target=Boom()))
     assert r.aggregate["rates"]["error_rate"] == 1.0

@@ -1,0 +1,19 @@
+{
+  "name": "code-review-golden",
+  "version": "0.1.0",
+  "count": 20,
+  "sha256": "a0cb1163416a1178156d9f6c047525071104ed4aaed5897797638ad06831f6b7",
+  "slices": {
+    "adversarial": 2,
+    "bug": 5,
+    "clean": 4,
+    "edge": 1,
+    "performance": 2,
+    "security": 4,
+    "style": 2
+  },
+  "splits": {
+    "dev": 17,
+    "holdout": 3
+  }
+}

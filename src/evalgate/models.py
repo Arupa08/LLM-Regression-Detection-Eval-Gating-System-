@@ -41,9 +41,11 @@ class Expected(BaseModel):
 
 
 class Provenance(BaseModel):
-    source: Literal["synthetic", "production", "failure-feedback", "handwritten"] = "handwritten"
+    source: Literal["synthetic", "production", "failure-feedback", "handwritten", "dataset", "mutation"] = "handwritten"
     author: str = ""
     reviewed_by: str = ""
+    reference: str = ""   # e.g. upstream commit URL for dataset-derived cases (attribution)
+    license: str = ""     # license of the upstream code the case is derived from
 
 
 class GoldenCase(BaseModel):

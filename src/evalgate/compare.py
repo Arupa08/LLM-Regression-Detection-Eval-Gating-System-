@@ -14,6 +14,7 @@ Decision rules (see config/thresholds.yaml):
 
 from __future__ import annotations
 
+import math
 import statistics
 from enum import Enum
 from typing import Any
@@ -356,7 +357,10 @@ def compare(baseline: RunResult, candidate: RunResult, policy: dict[str, Any], l
             comp.flips.append(Flip(case_id=i, category=C[i].category, failed_on=failed, reason=reason[:200]))
         elif not b_ok and c_ok:
             comp.fixed.append(i)
-    max_flips = policy.get("per_case", {}).get("max_new_failures")
+    pc = policy.get("per_case", {})
+    max_flips = pc.get("max_new_failures")
+    if max_flips is not None and pc.get("max_new_failures_pct") is not None:
+        max_flips = max(max_flips, math.ceil(pc["max_new_failures_pct"] / 100 * len(ids)))
     if max_flips is not None:
         comp.hard_checks.append(SimpleCheck(name="new_case_failures", baseline=0, candidate=len(comp.flips),
                                             limit=f"<= {max_flips}",
