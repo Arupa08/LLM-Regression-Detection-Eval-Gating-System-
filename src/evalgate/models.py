@@ -88,13 +88,27 @@ class TargetOutput(BaseModel):
 # --------------------------------------------------------------------------- run config
 
 
-class RunConfig(BaseModel):
+Provider = Literal["anthropic", "ollama", "groq", "gemini", "openai_compat"]
+
+
+class ProviderSettings(BaseModel):
+    """Which LLM backend to call. Only the anthropic provider uses `effort`; the
+    OpenAI-compatible providers (Ollama, Groq, Gemini, ...) use temperature + seed."""
+
+    provider: Provider = "ollama"
+    base_url: str | None = None          # default per provider (Ollama: http://localhost:11434/v1)
+    api_key_env: str | None = None       # env var holding the key; never the key itself
+    temperature: float | None = 0.0      # ignored for anthropic (current Claude models reject it)
+    seed: int | None = 42                # ignored for anthropic
+
+
+class RunConfig(ProviderSettings):
     """Everything a PR can change about the system under test. Hashed into a fingerprint."""
 
     target: str
     app_model: str
     effort: str = "medium"
-    max_tokens: int = 16000
+    max_tokens: int = 4096
     fallbacks: Literal["none", "default"] = "none"
     prompt_name: str = "code_review"
     prompt_version: str = ""
@@ -106,9 +120,9 @@ class RunConfig(BaseModel):
         return hashlib.sha256(blob).hexdigest()[:16]
 
 
-class JudgeConfig(BaseModel):
+class JudgeConfig(ProviderSettings):
     enabled: bool = False
-    model: str = "claude-sonnet-5-5"
+    model: str = "qwen2.5:7b"
     judge_version: str = "j1"
     rubric_version: str = ""  # filled from metrics.geval_rubrics.RUBRIC_VERSION at run time
     effort_simple: str = "low"

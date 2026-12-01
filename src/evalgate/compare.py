@@ -40,6 +40,10 @@ class Verdict(str, Enum):
     INCONCLUSIVE = "INCONCLUSIVE"
 
 
+# Any difference in these between two runs makes their judge scores incomparable.
+JUDGE_IDENTITY_FIELDS = ("provider", "model", "judge_version", "rubric_version", "effort_simple", "effort_rubric",
+                         "temperature", "seed")
+
 EXIT_CODES = {Verdict.PASS: 0, Verdict.WARN: 0, Verdict.FAIL: 1, Verdict.INCONCLUSIVE: 2}
 
 
@@ -110,7 +114,7 @@ def compatibility_problems(baseline: RunResult, candidate: RunResult) -> list[st
         )
     bj, cj = baseline.meta.judge, candidate.meta.judge
     if bj.enabled and cj.enabled:
-        for field in ("model", "judge_version", "rubric_version", "effort_simple", "effort_rubric"):
+        for field in JUDGE_IDENTITY_FIELDS:
             if getattr(bj, field) != getattr(cj, field):
                 problems.append(f"judge {field} differs ({getattr(bj, field)} vs {getattr(cj, field)})")
     return problems

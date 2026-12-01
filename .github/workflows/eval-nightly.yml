@@ -1,7 +1,7 @@
 name: eval-nightly
 
-# Drift monitoring: re-run main with repeats and compare against the committed baseline.
-# Catches provider-side model drift and judge drift (nothing in the repo changed, scores did).
+# Drift monitoring: re-run main with the CI profile and compare against the committed
+# baseline. Catches drift that no commit caused (e.g. a re-published model tag, a judge change).
 
 on:
   schedule:
@@ -12,27 +12,60 @@ permissions:
   contents: read
   issues: write
 
+env:
+  EVAL_SAMPLE: ${{ vars.EVAL_SAMPLE || '20' }}
+  EVAL_JUDGE: ${{ vars.EVAL_JUDGE || 'off' }}
+  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'llama-3.3-70b-versatile' }}
+
 jobs:
   nightly:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Build eval image
-        run: docker build -t evalgate:nightly .
-      - name: Run + compare with baseline
+      - name: Skip if there is no baseline yet
+        id: has
+        run: if [ -f baselines/main.json ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "No baseline yet"; fi
+      - name: CI profile
+        if: steps.has.outputs.yes == 'true'
+        id: profile
+        run: scripts/ci_profile.sh
+      - name: Cache Ollama models
+        if: steps.has.outputs.yes == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-${{ hashFiles('config/models.yaml', 'config/judge.yaml') }}
+          restore-keys: ollama-
+      - name: Build, start Ollama, run, compare
+        if: steps.has.outputs.yes == 'true'
         id: drift
         env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EXTRA_ARGS: ${{ steps.profile.outputs.extra_args }}
+          JUDGE_ARGS: ${{ steps.profile.outputs.judge_args }}
+          JUDGE_CFG: ${{ steps.profile.outputs.judge_cfg }}
         run: |
-          EG="docker run --rm -v $PWD:/work -u $(id -u) -e HOME=/tmp -e ANTHROPIC_API_KEY -e GITHUB_SHA evalgate:nightly"
-          $EG run --quiet --repeats 3 --out results/nightly.json
+          docker build -t evalgate:nightly .
+          # shellcheck disable=SC2086
+          scripts/ci_ollama.sh config/models.yaml $JUDGE_CFG
+          EG="docker run --rm --network host -v $PWD:/work -u $(id -u) -e HOME=/tmp \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 -e GROQ_API_KEY -e GEMINI_API_KEY -e ANTHROPIC_API_KEY \
+            -e GITHUB_SHA evalgate:nightly"
+          # shellcheck disable=SC2086
+          $EG run --quiet --repeats 3 $EXTRA_ARGS $JUDGE_ARGS --out results/nightly.json
           set +e
           $EG compare --baseline baselines/main.json --candidate results/nightly.json \
             --out results/compare.json --report results/report.md
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
           cat results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Make model cache readable for actions/cache
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.ollama 2>/dev/null || true
       - uses: actions/upload-artifact@v4
+        if: always() && steps.has.outputs.yes == 'true'
         with:
           name: eval-nightly-${{ github.run_id }}
           path: results/

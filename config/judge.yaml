@@ -1,10 +1,14 @@
-# Pinned LLM-as-judge. Changing anything here bumps judge_version and forces a dual-run
-# comparison (old vs new judge are never mixed in one diff).
+# Pinned LLM-as-judge. Changing anything here makes old and new judge scores incomparable,
+# so the gate does a dual (baseline + candidate) run instead of trusting the stored baseline.
 enabled: true
-model: claude-sonnet-5-5
+provider: ollama
+model: llama3.1:8b             # different family from the app model -> less self-preference bias
 judge_version: j1
-effort_simple: low       # faithfulness / relevancy / hallucination
-effort_rubric: medium    # G-Eval rubrics
+temperature: 0.0
+seed: 42
+# Anthropic-only knobs (used when provider: anthropic, e.g. model: claude-sonnet-5-5)
+effort_simple: low
+effort_rubric: medium
 metrics:
   - faithfulness
   - answer_relevancy

@@ -1,0 +1,76 @@
+name: ollama-smoke
+
+# Live integration test of the Ollama path: real model server, real structured outputs,
+# real DeepEval judge calls. Uses tiny models so it finishes in minutes on a CPU runner;
+# it checks plumbing (no errors, parseable outputs, judge scores present), not quality.
+
+on:
+  push:
+    paths:
+      - "src/evalgate/llm/**"
+      - "src/evalgate/targets/**"
+      - "src/evalgate/metrics/llm_judge.py"
+      - "src/evalgate/runner.py"
+      - "scripts/ci_ollama.sh"
+      - ".github/workflows/ollama-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ollama-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_MODEL: qwen2.5-coder:1.5b
+  JUDGE_MODEL: qwen2.5:1.5b
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-smoke-${{ env.APP_MODEL }}-${{ env.JUDGE_MODEL }}
+      - name: Build eval image
+        run: docker build -t evalgate:smoke .
+      - name: Start Ollama + pull tiny models
+        run: |
+          printf 'provider: ollama\napp_model: %s\n' "$APP_MODEL" > /tmp/smoke-models.yaml
+          printf 'provider: ollama\nmodel: %s\n' "$JUDGE_MODEL" > /tmp/smoke-judge.yaml
+          scripts/ci_ollama.sh /tmp/smoke-models.yaml /tmp/smoke-judge.yaml
+      - name: Live run (4 cases, judge on)
+        run: |
+          docker run --rm --network host -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 evalgate:smoke \
+            run --model "$APP_MODEL" --judge --judge-model "$JUDGE_MODEL" --sample 4 --concurrency 1 \
+                --no-cache --out results/smoke.json
+      - name: Check results
+        run: |
+          python3 - <<'PY'
+          import json
+          r = json.load(open("results/smoke.json"))
+          rates = r["aggregate"]["rates"]
+          print("rates:", json.dumps(rates))
+          print("global:", json.dumps(r["aggregate"]["global"], indent=1))
+          for cid, c in r["per_case"].items():
+              errs = {k: v for k, v in c["reasons"].items() if v.startswith("JUDGE_ERROR")}
+              print(cid, c["status"], {k: v for k, v in c["metrics"].items() if v is not None}, errs or "")
+          assert rates["error_rate"] == 0, "target errors"
+          assert rates["judge_error_pct"] <= 25, "too many judge errors"
+          assert any(k in r["aggregate"]["global"] for k in ("faithfulness", "geval_issue_recall")), "no judge scores"
+          print("smoke OK")
+          PY
+      - name: Make model cache readable for actions/cache
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.ollama || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ollama-smoke-${{ github.run_id }}
+          path: results/

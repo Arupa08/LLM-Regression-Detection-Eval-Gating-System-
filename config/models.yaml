@@ -1,10 +1,17 @@
 # The system under test. A PR that edits this file (or prompts/**) triggers the eval gate.
-target: claude_direct          # stub | claude_direct | http
-app_model: claude-opus-5-5
-effort: medium                 # low | medium | high | xhigh | max  (Opus 5.5 default is medium; always explicit)
-max_tokens: 16000
-# Server-side refusal fallback. "none" keeps the eval honest: a refusal is recorded as REFUSED
-# instead of being silently answered by another model. Set "default" only if production uses it.
-fallbacks: none
+target: llm_direct             # stub | llm_direct | http
+provider: ollama               # ollama | groq | gemini | anthropic | openai_compat
+app_model: qwen2.5-coder:7b
+max_tokens: 4096
+temperature: 0.0               # deterministic decoding (OpenAI-compatible providers)
+seed: 42
 prompt_name: code_review       # resolves prompts/<prompt_name>/manifest.yaml -> active version
 target_options: {}
+# --- Anthropic only (ignored by other providers) ---
+effort: medium                 # Claude Opus 5.5 default is medium; keep explicit
+fallbacks: none                # "none" records refusals instead of silently switching model
+#
+# Examples:
+#   provider: groq,      app_model: llama-3.3-70b-versatile   (needs GROQ_API_KEY)
+#   provider: gemini,    app_model: gemini-2.5-flash           (needs GEMINI_API_KEY)
+#   provider: anthropic, app_model: claude-opus-5-5            (needs ANTHROPIC_API_KEY)
