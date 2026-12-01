@@ -85,6 +85,9 @@ def run(
     if judge_cfg.enabled:
         from evalgate.metrics.llm_judge import build_judge_fn
 
+        from evalgate.metrics.geval_rubrics import RUBRIC_VERSION
+
+        judge_cfg.rubric_version = RUBRIC_VERSION
         judge_fn = build_judge_fn(judge_cfg, pricing)
 
     opts = RunOptions(

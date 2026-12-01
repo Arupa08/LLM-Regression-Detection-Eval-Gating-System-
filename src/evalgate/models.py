@@ -110,6 +110,7 @@ class JudgeConfig(BaseModel):
     enabled: bool = False
     model: str = "claude-sonnet-5-5"
     judge_version: str = "j1"
+    rubric_version: str = ""  # filled from metrics.geval_rubrics.RUBRIC_VERSION at run time
     effort_simple: str = "low"
     effort_rubric: str = "medium"
     metrics: list[str] = Field(default_factory=list)
