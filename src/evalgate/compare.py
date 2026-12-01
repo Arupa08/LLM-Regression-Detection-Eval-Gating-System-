@@ -308,7 +308,8 @@ def compare(baseline: RunResult, candidate: RunResult, policy: dict[str, Any], l
         comp.hard_checks.append(SimpleCheck(name="format_retry_rate", baseline=rates_b["format_retry_rate"],
                                             candidate=rates_c["format_retry_rate"], limit=f"increase <= {lim:.0%}",
                                             status=Status.FAIL if inc > lim + 1e-12 else Status.PASS,
-                                            note="first output failed the schema; passed only after a repair retry"))
+                                            note=("outputs that only validated after a repair retry"
+                                                  if inc > lim + 1e-12 else "")))
     if "refusal_rate" in hf:
         lim = hf["refusal_rate"]["max"]
         v = rates_c["refusal_rate"]
