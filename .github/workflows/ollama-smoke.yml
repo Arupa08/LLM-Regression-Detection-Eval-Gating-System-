@@ -11,6 +11,7 @@ on:
       - "src/evalgate/targets/**"
       - "src/evalgate/metrics/llm_judge.py"
       - "src/evalgate/runner.py"
+      - "src/evalgate/metrics/deterministic.py"
       - "scripts/ci_ollama.sh"
       - ".github/workflows/ollama-smoke.yml"
   workflow_dispatch:
@@ -61,6 +62,8 @@ jobs:
           for cid, c in r["per_case"].items():
               errs = {k: v for k, v in c["reasons"].items() if v.startswith("JUDGE_ERROR")}
               print(cid, c["status"], {k: v for k, v in c["metrics"].items() if v is not None}, errs or "")
+              if c["status"] != "OK":
+                  print("   reason:", c["reasons"].get("status"), "| raw:", repr(c["reasons"].get("raw_excerpt", ""))[:300])
           assert rates["error_rate"] == 0, "target errors"
           assert rates["judge_error_pct"] <= 25, "too many judge errors"
           assert any(k in r["aggregate"]["global"] for k in ("faithfulness", "geval_issue_recall")), "no judge scores"
