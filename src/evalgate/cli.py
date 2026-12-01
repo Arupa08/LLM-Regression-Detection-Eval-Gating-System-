@@ -67,6 +67,7 @@ def run(
     judge_provider: Optional[str] = typer.Option(None, help="Override judge provider"),
     judge_model: Optional[str] = typer.Option(None, help="Override judge model"),
     judge_config: Optional[Path] = typer.Option(None, help="Judge config (default: <config-dir>/judge.yaml)"),
+    judge_metric: list[str] = typer.Option([], help="Only these judge metrics (repeatable); default: judge.yaml list"),
     max_error_rate: float = typer.Option(0.03, help="Exit 2 if more than this share of cases errored (e.g. no API key / server down)"),
     inject: list[str] = typer.Option([], help="Stub regression injection, e.g. recall_drop:0.3 (repeatable)"),
     out: Path = typer.Option(paths.RESULTS_DIR / "run.json", help="Where to write results JSON"),
@@ -95,6 +96,8 @@ def run(
         judge_cfg.provider = judge_provider
     if judge_model:
         judge_cfg.model = judge_model
+    if judge_metric:
+        judge_cfg.metrics = list(judge_metric)
     pricing = Pricing.load(config_dir / "pricing.yaml")
 
     cases = select_cases(golden.cases, sample=sample, slices=slice_ or None, ids=ids or None, split=split)

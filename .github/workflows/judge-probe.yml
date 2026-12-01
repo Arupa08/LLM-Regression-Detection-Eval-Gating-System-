@@ -1,0 +1,65 @@
+name: judge-probe
+
+# Judged run on a handful of cases with the real (8B) judge, to inspect judge behaviour
+# (e.g. whether the hallucination metric is meaningful for code review). CPU-only runners
+# make an 8B judge slow, so keep the sample small.
+
+on:
+  push:
+    paths: [".github/workflows/judge-probe.yml"]
+  workflow_dispatch:
+    inputs:
+      sample: {description: "cases", default: "6"}
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      SAMPLE: ${{ inputs.sample || '6' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-${{ hashFiles('config/models.yaml', 'config/judge.yaml') }}
+          restore-keys: ollama-
+      - name: Build eval image
+        run: docker build -t evalgate:probe .
+      - name: Start Ollama + pull app and judge models
+        run: scripts/ci_ollama.sh config/models.yaml config/judge.yaml
+      - name: Judged run (config/judge.yaml judge)
+        run: |
+          docker run --rm --network host -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 evalgate:probe \
+            run --judge --sample "$SAMPLE" --concurrency 1 --no-cache \
+                --judge-metric hallucination --judge-metric faithfulness --judge-metric geval_issue_recall \
+                --out results/probe.json
+      - name: Show per-case judge scores and reasons
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          r = json.load(open("results/probe.json"))
+          print("judge:", r["meta"]["judge"]["model"], "| app:", r["meta"]["config"]["app_model"])
+          print("rates:", json.dumps(r["aggregate"]["rates"]))
+          print("global:", json.dumps({k: v["mean"] for k, v in r["aggregate"]["global"].items()}))
+          for cid, c in r["per_case"].items():
+              m = {k: c["metrics"].get(k) for k in ("det_issue_recall", "det_clean_pass", "hallucination", "faithfulness", "geval_issue_recall")}
+              print(f"\n{cid} [{c['category']}] {c['status']} {m}")
+              for k in ("hallucination", "faithfulness", "geval_issue_recall"):
+                  if k in c["reasons"]:
+                      print(f"   {k}: {c['reasons'][k][:400]}")
+          PY
+      - name: Make model cache readable for actions/cache
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.ollama || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: judge-probe-${{ github.run_id }}
+          path: results/

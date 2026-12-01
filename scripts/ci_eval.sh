@@ -36,8 +36,15 @@ elif [ -n "$BASE_DIR" ] && [ -f "$BASE_DIR/$MODELS_REL" ]; then
   # shellcheck disable=SC2086
   $EG run --quiet --repeats "$REPEATS" $EXTRA_ARGS $JUDGE_ARGS \
     --models-config "$BASE_DIR/$MODELS_REL" --prompts-dir "$BASE_DIR/$PROMPTS_REL" \
-    --out results/base.json || write_failure_report baseline
+    --out results/base.json || base_failed=1
   base_file=results/base.json
+  if [ "${base_failed:-0}" = "1" ]; then
+    if [ -f "$BASELINE" ]; then
+      write_failure_report baseline   # a baseline exists but can't be reproduced: don't guess
+    fi
+    echo "::warning::No committed baseline and the base branch config can't run (bootstrap PR): comparing the candidate with itself"
+    base_file=results/run.json
+  fi
 else
   echo "::warning::No baseline and no base checkout: first run, comparing the candidate with itself"
   base_file=results/run.json

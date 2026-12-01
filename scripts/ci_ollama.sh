@@ -30,9 +30,9 @@ for cfg in "$@"; do
     if [ -n "$m" ]; then
       echo "pull $m ($cfg)"
       if command -v ollama >/dev/null 2>&1 && [ -z "$(docker ps -q -f name=^ollama$)" ]; then
-        ollama pull "$m"
+        ollama pull "$m" || echo "::warning::could not pull $m (from $cfg)"
       else
-        docker exec ollama ollama pull "$m"
+        docker exec ollama ollama pull "$m" || echo "::warning::could not pull $m (from $cfg)"
       fi
     fi
   done

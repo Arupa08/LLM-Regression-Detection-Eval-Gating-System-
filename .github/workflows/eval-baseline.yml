@@ -71,7 +71,17 @@ jobs:
         with:
           name: eval-baseline-${{ github.sha }}
           path: results/
+      - name: Commit baseline to this branch (manual run on a feature branch)
+        if: github.ref_name != 'main'
+        run: |
+          if [ -z "$(git status --porcelain -- baselines/)" ]; then echo "baseline unchanged"; exit 0; fi
+          git config user.name "evalgate-bot"
+          git config user.email "evalgate-bot@users.noreply.github.com"
+          git add baselines/
+          git commit -m "chore(eval): baseline for ${GITHUB_SHA::7} (sample=${EVAL_SAMPLE}, judge=${EVAL_JUDGE}, 3 repeats)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
       - name: Open baseline PR
+        if: github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
