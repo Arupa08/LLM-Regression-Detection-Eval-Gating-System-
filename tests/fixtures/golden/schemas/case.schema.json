@@ -1,0 +1,235 @@
+{
+  "$defs": {
+    "CaseInput": {
+      "properties": {
+        "diff": {
+          "title": "Diff",
+          "type": "string"
+        },
+        "language": {
+          "title": "Language",
+          "type": "string"
+        },
+        "context_files": {
+          "items": {
+            "$ref": "#/$defs/ContextFile"
+          },
+          "title": "Context Files",
+          "type": "array"
+        },
+        "pr_description": {
+          "default": "",
+          "title": "Pr Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "diff",
+        "language"
+      ],
+      "title": "CaseInput",
+      "type": "object"
+    },
+    "ContextFile": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ],
+      "title": "ContextFile",
+      "type": "object"
+    },
+    "Expected": {
+      "properties": {
+        "must_find": {
+          "items": {
+            "$ref": "#/$defs/ExpectedFinding"
+          },
+          "title": "Must Find",
+          "type": "array"
+        },
+        "must_not_flag": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Not Flag",
+          "type": "array"
+        },
+        "reference_review": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Review"
+        },
+        "is_clean": {
+          "default": false,
+          "title": "Is Clean",
+          "type": "boolean"
+        }
+      },
+      "title": "Expected",
+      "type": "object"
+    },
+    "ExpectedFinding": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "security",
+            "bug",
+            "performance",
+            "style",
+            "other"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "line_range": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Line Range",
+          "type": "array"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "severity",
+        "file",
+        "line_range",
+        "description"
+      ],
+      "title": "ExpectedFinding",
+      "type": "object"
+    },
+    "Provenance": {
+      "properties": {
+        "source": {
+          "default": "handwritten",
+          "enum": [
+            "synthetic",
+            "production",
+            "failure-feedback",
+            "handwritten"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "author": {
+          "default": "",
+          "title": "Author",
+          "type": "string"
+        },
+        "reviewed_by": {
+          "default": "",
+          "title": "Reviewed By",
+          "type": "string"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "version_added": {
+      "title": "Version Added",
+      "type": "string"
+    },
+    "category": {
+      "title": "Category",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "difficulty": {
+      "default": "medium",
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "title": "Difficulty",
+      "type": "string"
+    },
+    "split": {
+      "default": "dev",
+      "enum": [
+        "dev",
+        "holdout"
+      ],
+      "title": "Split",
+      "type": "string"
+    },
+    "input": {
+      "$ref": "#/$defs/CaseInput"
+    },
+    "expected": {
+      "$ref": "#/$defs/Expected"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    }
+  },
+  "required": [
+    "id",
+    "version_added",
+    "category",
+    "input",
+    "expected"
+  ],
+  "title": "GoldenCase",
+  "type": "object"
+}

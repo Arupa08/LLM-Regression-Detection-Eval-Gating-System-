@@ -55,6 +55,7 @@ def aggregate(result: "RunResult") -> dict[str, Any]:
             "error_rate": round(by_status.get("ERROR", 0) / n, 4),
             "scored_pct": round(100 * (n - by_status.get("ERROR", 0)) / n, 2),
             "judge_error_pct": round(100 * judge_missing / judge_expected, 2) if judge_expected else 0.0,
+            "format_retry_rate": round(sum(1 for c in cases if c.format_retries > 0) / n, 4),
             "status_counts": dict(by_status),
         },
         "performance": {

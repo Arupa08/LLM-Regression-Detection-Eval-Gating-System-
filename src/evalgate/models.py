@@ -41,9 +41,11 @@ class Expected(BaseModel):
 
 
 class Provenance(BaseModel):
-    source: Literal["synthetic", "production", "failure-feedback", "handwritten"] = "handwritten"
+    source: Literal["synthetic", "production", "failure-feedback", "handwritten", "dataset", "mutation"] = "handwritten"
     author: str = ""
     reviewed_by: str = ""
+    reference: str = ""   # e.g. upstream commit URL for dataset-derived cases (attribution)
+    license: str = ""     # license of the upstream code the case is derived from
 
 
 class GoldenCase(BaseModel):
@@ -83,18 +85,34 @@ class TargetOutput(BaseModel):
     model: str
     refusal_category: str | None = None
     error: str | None = None
+    format_retries: int = 0   # extra calls needed because the first output failed schema validation
 
 
 # --------------------------------------------------------------------------- run config
 
 
-class RunConfig(BaseModel):
+Provider = Literal["anthropic", "ollama", "groq", "gemini", "openai_compat"]
+
+
+class ProviderSettings(BaseModel):
+    """Which LLM backend to call. Only the anthropic provider uses `effort`; the
+    OpenAI-compatible providers (Ollama, Groq, Gemini, ...) use temperature + seed."""
+
+    provider: Provider = "ollama"
+    base_url: str | None = None          # default per provider (Ollama: http://localhost:11434/v1)
+    api_key_env: str | None = None       # env var holding the key; never the key itself
+    temperature: float | None = 0.0      # ignored for anthropic (current Claude models reject it)
+    seed: int | None = 42                # ignored for anthropic
+    extra_body: dict[str, Any] = Field(default_factory=dict)  # provider-specific params, e.g. {reasoning_effort: low}
+
+
+class RunConfig(ProviderSettings):
     """Everything a PR can change about the system under test. Hashed into a fingerprint."""
 
     target: str
     app_model: str
     effort: str = "medium"
-    max_tokens: int = 16000
+    max_tokens: int = 4096
     fallbacks: Literal["none", "default"] = "none"
     prompt_name: str = "code_review"
     prompt_version: str = ""
@@ -106,11 +124,12 @@ class RunConfig(BaseModel):
         return hashlib.sha256(blob).hexdigest()[:16]
 
 
-class JudgeConfig(BaseModel):
+class JudgeConfig(ProviderSettings):
     enabled: bool = False
-    model: str = "claude-sonnet-5-5"
+    model: str = "qwen2.5:7b"
     judge_version: str = "j1"
     rubric_version: str = ""  # filled from metrics.geval_rubrics.RUBRIC_VERSION at run time
+    judge_sample: int | None = None  # judge only a fixed stratified subset of N cases (rate-limited judges)
     effort_simple: str = "low"
     effort_rubric: str = "medium"
     metrics: list[str] = Field(default_factory=list)
@@ -134,6 +153,7 @@ class CaseResult(BaseModel):
     judge_cost_usd: float = 0.0
     served_model: str = ""
     output_sha256: str = ""
+    format_retries: float = 0.0
     repeats: int = 1
     repeat_metrics: list[dict[str, float | None]] = Field(default_factory=list)
 

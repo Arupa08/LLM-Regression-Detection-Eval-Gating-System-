@@ -18,12 +18,12 @@ def get_target(config: RunConfig) -> Target:
         from evalgate.targets.stub import StubTarget
 
         return StubTarget()
-    if config.target == "claude_direct":
-        from evalgate.targets.claude_direct import ClaudeDirectTarget
+    if config.target in ("llm_direct", "claude_direct"):  # claude_direct kept as an alias
+        from evalgate.targets.llm_direct import LLMDirectTarget
 
-        return ClaudeDirectTarget()
+        return LLMDirectTarget()
     if config.target == "http":
         from evalgate.targets.http import HttpTarget
 
         return HttpTarget()
-    raise ValueError(f"unknown target {config.target!r} (expected stub | claude_direct | http)")
+    raise ValueError(f"unknown target {config.target!r} (expected stub | llm_direct | http)")

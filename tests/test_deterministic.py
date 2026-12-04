@@ -10,7 +10,7 @@ from evalgate.models import CaseStatus, RunConfig, TargetOutput
 from evalgate.targets.stub import StubTarget, parse_inject
 
 ROOT = Path(__file__).resolve().parents[1]
-GOLDEN = ROOT / "golden"
+GOLDEN = ROOT / "tests" / "fixtures" / "golden"
 SCHEMA = GOLDEN / "schemas" / "review_output.schema.json"
 
 

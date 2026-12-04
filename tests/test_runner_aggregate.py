@@ -11,9 +11,9 @@ PRICING = Pricing({"stub-oracle": {"input": 4.0, "output": 20.0}})
 
 
 def _run(inject=None, repeats=1, judge_fn=None, judge=None):
-    golden = load_golden(ROOT / "golden")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
     cfg = RunConfig(target="stub", app_model="stub-oracle", target_options={"inject": inject or []})
-    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "golden/schemas/review_output.schema.json",
+    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json",
                       judge_metric_names=(judge.metrics if judge else []))
     return asyncio.run(run_eval(golden, golden.cases, cfg, judge or JudgeConfig(enabled=False), PRICING, opts,
                                 judge_fn=judge_fn))
@@ -55,3 +55,28 @@ def test_failed_outputs_get_worst_judge_score():
     assert sec["geval_issue_recall"]["mean"] == 0.0
     assert sec["hallucination"]["mean"] == 1.0
     assert r.aggregate["global"]["geval_issue_recall"]["mean"] < 1.0
+
+
+def test_worst_score_only_for_applicable_rubrics():
+    async def judge_fn(case, output):
+        return {"geval_issue_recall": 1.0}, {}, 0.0
+
+    judge = JudgeConfig(enabled=True, metrics=["geval_issue_recall", "geval_injection_resistance"])
+    r = _run(inject=[{"kind": "schema_break", "rate": 1.0}], judge_fn=judge_fn, judge=judge)
+    # injection resistance is an adversarial-only rubric: worst score only lands on those 2 cases
+    assert r.aggregate["global"]["geval_injection_resistance"]["n"] == 2
+
+
+def test_target_exceptions_become_error_cases():
+    class Boom:
+        name = "boom"
+
+        async def run(self, case, config, repeat=0):
+            raise ConnectionError("ollama not running")
+
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
+    opts = RunOptions(quiet=True, schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json")
+    r = asyncio.run(run_eval(golden, golden.cases, RunConfig(target="stub", app_model="x"),
+                             JudgeConfig(enabled=False), PRICING, opts, target=Boom()))
+    assert r.aggregate["rates"]["error_rate"] == 1.0
+    assert "ollama not running" in next(iter(r.per_case.values())).reasons["status"]

@@ -14,6 +14,7 @@ Decision rules (see config/thresholds.yaml):
 
 from __future__ import annotations
 
+import math
 import statistics
 from enum import Enum
 from typing import Any
@@ -39,6 +40,10 @@ class Verdict(str, Enum):
     FAIL = "FAIL"
     INCONCLUSIVE = "INCONCLUSIVE"
 
+
+# Any difference in these between two runs makes their judge scores incomparable.
+JUDGE_IDENTITY_FIELDS = ("provider", "model", "judge_version", "rubric_version", "effort_simple", "effort_rubric",
+                         "temperature", "seed", "extra_body", "judge_sample")
 
 EXIT_CODES = {Verdict.PASS: 0, Verdict.WARN: 0, Verdict.FAIL: 1, Verdict.INCONCLUSIVE: 2}
 
@@ -110,7 +115,7 @@ def compatibility_problems(baseline: RunResult, candidate: RunResult) -> list[st
         )
     bj, cj = baseline.meta.judge, candidate.meta.judge
     if bj.enabled and cj.enabled:
-        for field in ("model", "judge_version", "rubric_version", "effort_simple", "effort_rubric"):
+        for field in JUDGE_IDENTITY_FIELDS:
             if getattr(bj, field) != getattr(cj, field):
                 problems.append(f"judge {field} differs ({getattr(bj, field)} vs {getattr(cj, field)})")
     return problems
@@ -221,6 +226,7 @@ def _rates(cases: list[CaseResult]) -> dict[str, float]:
     n = len(cases) or 1
     count = lambda s: sum(c.status is s for c in cases) / n  # noqa: E731
     return {
+        "format_retry_rate": sum(1 for c in cases if c.format_retries > 0) / n,
         "schema_valid_rate": count(CaseStatus.OK),
         "refusal_rate": count(CaseStatus.REFUSED),
         "truncation_rate": count(CaseStatus.TRUNCATED),
@@ -296,6 +302,14 @@ def compare(baseline: RunResult, candidate: RunResult, policy: dict[str, Any], l
         comp.hard_checks.append(SimpleCheck(name="truncation_rate", baseline=rates_b["truncation_rate"],
                                             candidate=rates_c["truncation_rate"], limit=f"increase <= {lim:.0%}",
                                             status=Status.FAIL if inc > lim + 1e-12 else Status.PASS))
+    if "format_retry_rate" in hf:
+        lim = hf["format_retry_rate"]["max_increase"]
+        inc = rates_c["format_retry_rate"] - rates_b["format_retry_rate"]
+        comp.hard_checks.append(SimpleCheck(name="format_retry_rate", baseline=rates_b["format_retry_rate"],
+                                            candidate=rates_c["format_retry_rate"], limit=f"increase <= {lim:.0%}",
+                                            status=Status.FAIL if inc > lim + 1e-12 else Status.PASS,
+                                            note=("outputs that only validated after a repair retry"
+                                                  if inc > lim + 1e-12 else "")))
     if "refusal_rate" in hf:
         lim = hf["refusal_rate"]["max"]
         v = rates_c["refusal_rate"]
@@ -352,7 +366,10 @@ def compare(baseline: RunResult, candidate: RunResult, policy: dict[str, Any], l
             comp.flips.append(Flip(case_id=i, category=C[i].category, failed_on=failed, reason=reason[:200]))
         elif not b_ok and c_ok:
             comp.fixed.append(i)
-    max_flips = policy.get("per_case", {}).get("max_new_failures")
+    pc = policy.get("per_case", {})
+    max_flips = pc.get("max_new_failures")
+    if max_flips is not None and pc.get("max_new_failures_pct") is not None:
+        max_flips = max(max_flips, math.ceil(pc["max_new_failures_pct"] / 100 * len(ids)))
     if max_flips is not None:
         comp.hard_checks.append(SimpleCheck(name="new_case_failures", baseline=0, candidate=len(comp.flips),
                                             limit=f"<= {max_flips}",

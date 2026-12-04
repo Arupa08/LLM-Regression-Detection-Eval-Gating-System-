@@ -1,11 +1,11 @@
 name: eval-baseline
 
-# After an eval-relevant merge to main, re-run the full golden set (3 repeats -> noise band)
-# and open an auto-merging PR that updates baselines/main.json.
+# After an eval-relevant merge to main, re-run the golden set with the CI profile
+# (3 repeats -> noise band) and open a PR that updates baselines/main.json.
 #
-# Note: PRs opened with the default GITHUB_TOKEN do not trigger other workflows, so required
-# checks never report on them. Add a fine-grained PAT or GitHub App token as the
-# BASELINE_BOT_TOKEN secret (contents + pull-requests: write) so the bot PR can auto-merge.
+# PRs opened with the default GITHUB_TOKEN don't trigger other workflows, so required
+# checks never report on them. Add a fine-grained PAT as the BASELINE_BOT_TOKEN secret
+# (contents + pull-requests: write) if you want the bot PR to auto-merge.
 
 on:
   push:
@@ -21,32 +21,77 @@ concurrency:
   group: eval-baseline
   cancel-in-progress: true
 
+env:
+  EVAL_SAMPLE: ${{ vars.EVAL_SAMPLE || '20' }}
+  EVAL_JUDGE: ${{ vars.EVAL_JUDGE || 'off' }}
+  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'openai/gpt-oss-120b' }}
+
 jobs:
   baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           token: ${{ secrets.BASELINE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: CI profile
+        id: profile
+        run: scripts/ci_profile.sh
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-${{ hashFiles('config/models.yaml', 'config/judge.yaml') }}
+          restore-keys: ollama-
       - name: Build eval image
         run: docker build -t evalgate:main .
-      - name: Full run (3 repeats)
+      - name: Start Ollama + pull models
+        run: scripts/ci_ollama.sh config/models.yaml ${{ steps.profile.outputs.judge_cfg }}
+      - name: Run (3 repeats) and promote
         env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EXTRA_ARGS: ${{ steps.profile.outputs.extra_args }}
+          JUDGE_ARGS: ${{ steps.profile.outputs.judge_args }}
+          PROMOTE_ARGS: ${{ steps.profile.outputs.promote_args }}
         run: |
-          docker run --rm -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp -e ANTHROPIC_API_KEY -e GITHUB_SHA \
-            evalgate:main run --quiet --repeats 3 --out results/main.json
-          docker run --rm -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp evalgate:main promote-baseline results/main.json
+          EG="docker run --rm --network host -v $PWD:/work -u $(id -u) -e HOME=/tmp \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 -e GROQ_API_KEY -e GEMINI_API_KEY -e ANTHROPIC_API_KEY \
+            -e GITHUB_SHA evalgate:main"
+          # shellcheck disable=SC2086
+          $EG run --quiet --repeats 3 $EXTRA_ARGS $JUDGE_ARGS --out results/main.json
+          # shellcheck disable=SC2086
+          $EG promote-baseline results/main.json $PROMOTE_ARGS
+      - name: Make model cache readable for actions/cache
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.ollama || true
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: eval-baseline-${{ github.sha }}
           path: results/
+      - name: Commit baseline to this branch (manual run on a feature branch)
+        if: github.ref_name != 'main'
+        run: |
+          if [ -z "$(git status --porcelain -- baselines/)" ]; then echo "baseline unchanged"; exit 0; fi
+          git config user.name "evalgate-bot"
+          git config user.email "evalgate-bot@users.noreply.github.com"
+          git add baselines/
+          git commit -m "chore(eval): baseline for ${GITHUB_SHA::7} (sample=${EVAL_SAMPLE}, judge=${EVAL_JUDGE}, 3 repeats)"
+          # the branch may have moved during the (long) run: replay the baseline commit on top
+          for attempt in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            echo "push attempt $attempt failed; retrying"; sleep 5
+          done
+          exit 1
       - name: Open baseline PR
+        if: github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          if git diff --quiet -- baselines/; then echo "baseline unchanged"; exit 0; fi
+          # status --porcelain also sees a brand-new (untracked) baselines/main.json
+          if [ -z "$(git status --porcelain -- baselines/)" ]; then echo "baseline unchanged"; exit 0; fi
           branch="bot/eval-baseline-${GITHUB_SHA::7}"
           git config user.name "evalgate-bot"
           git config user.email "evalgate-bot@users.noreply.github.com"
@@ -56,5 +101,5 @@ jobs:
           git push -u origin "$branch"
           gh pr create --base main --head "$branch" \
             --title "chore(eval): update baseline for ${GITHUB_SHA::7}" \
-            --body "Automated baseline refresh after ${GITHUB_SHA} (full golden set, 3 repeats)."
+            --body "Automated baseline refresh after ${GITHUB_SHA} (CI profile: sample=${EVAL_SAMPLE}, judge=${EVAL_JUDGE}, 3 repeats)."
           gh pr merge "$branch" --auto --squash || echo "::warning::enable 'Allow auto-merge' in repo settings, or merge the baseline PR manually"

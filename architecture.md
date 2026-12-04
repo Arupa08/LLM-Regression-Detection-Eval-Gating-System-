@@ -11,14 +11,19 @@
 | Decision | Choice | Why |
 |---|---|---|
 | Language / harness | Python 3.12 + **DeepEval** (pytest-style) | The requirement. Has built-in faithfulness, relevancy, hallucination and G-Eval metrics. |
-| LLM provider | **Anthropic Claude** for both the app under test and the judge | One SDK and one key. Judge bias is handled by calibration (§7). |
-| Default app model | `claude-opus-5-5` | Current default Opus. Candidate PRs may swap in `claude-sonnet-5-5`, `claude-haiku-5-5`, etc. |
-| Judge model | `claude-sonnet-5-5`, **pinned** and versioned separately from the app model | A cheaper second model is enough for judging. Pinning means score changes come from the app, not the judge. |
+| LLM provider | **Pluggable**: Ollama (default, free, local), Groq, Gemini, OpenAI-compatible, Anthropic | Free to run; vendor-agnostic. Swapping provider is a config change. Keys only come from env vars. |
+| Default app model | `qwen2.5-coder:7b` via Ollama | Fits an 8 GB GPU. PRs can swap the model or provider in `config/models.yaml`. |
+| Judge model | `llama3.1:8b` via Ollama, **pinned** and versioned separately | A different model family from the app reduces self-preference bias. Temperature 0 plus a seed makes it near-deterministic. Any change to judge identity forces a dual run. |
 | Target app | **Separate repo, later.** Integrated through a `Target` adapter plus a reusable GitHub Action / Docker image | Keeps the gate generic. A stub target lets the whole pipeline be built and tested now. |
 | Baseline storage | **JSON committed to git** (`baselines/`) | No extra infrastructure. Versioned and reviewable in PRs. |
 | CI | GitHub Actions + Docker (image on GHCR) | The requirement. Runs the same locally (Windows/WSL2) and in CI. |
 
-### Claude API constraints that shape the design
+### Provider notes that shape the design
+
+- **Ollama / OpenAI-compatible:** `response_format: json_schema` means grammar-constrained decoding, so even small models return parseable JSON. `temperature: 0` and a `seed` give near-deterministic outputs. One local GPU means the runner does **all app calls first, then all judge calls**, so models aren't swapped per case.
+- **CI on CPU runners:** a 7B judge is too slow on GitHub's CPU runners. The CI profile defaults to a fixed 20-case sample with deterministic metrics only. The judge can be enabled in CI through a free hosted tier (Groq). The full judged 300-case run happens on a GPU machine.
+
+### Claude API constraints (when `provider: anthropic`)
 
 - **No `temperature`/`top_p`** on current models (a 400 error), and **thinking can't be disabled** on Opus 5.5. So **zero-temperature determinism isn't available.** Noise is handled statistically instead: repeated runs, a noise band and paired tests (§6).
 - **Forced `tool_choice` returns a 400** on Opus 5.5 / Sonnet 5.5. Structured judge verdicts use **structured outputs** (`output_config.format`), not forced tool calls.

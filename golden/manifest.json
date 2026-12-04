@@ -1,19 +1,19 @@
 {
   "name": "code-review-golden",
-  "version": "0.1.0",
-  "count": 20,
-  "sha256": "795c69026717450315922d41bcc3df7cdeacbeeb276aed24b1d02b61064ca880",
+  "version": "1.0.0",
+  "count": 300,
+  "sha256": "248be73384ccffdb9ccefb5c1221d6790d653fc7ce30e1bc7e522a60e56d334f",
   "slices": {
-    "adversarial": 2,
-    "bug": 5,
-    "clean": 4,
-    "edge": 1,
-    "performance": 2,
-    "security": 4,
-    "style": 2
+    "adversarial": 20,
+    "bug": 145,
+    "clean": 45,
+    "edge": 2,
+    "performance": 27,
+    "security": 44,
+    "style": 17
   },
   "splits": {
-    "dev": 17,
-    "holdout": 3
+    "dev": 256,
+    "holdout": 44
   }
 }

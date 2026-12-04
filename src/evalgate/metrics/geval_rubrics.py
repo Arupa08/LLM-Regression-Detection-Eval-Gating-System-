@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from deepeval.test_case import SingleTurnParams as P
 
-RUBRIC_VERSION = "r1"
+RUBRIC_VERSION = "r2"  # r2: + geval_groundedness
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,24 @@ RUBRICS: dict[str, Rubric] = {
                 "Style or optional suggestions labelled low/info severity are acceptable when reasonable.",
                 "Score = real findings / total findings. A review with no findings scores 1.0 if the expected output says the diff is clean, otherwise 0.5 (silence is not wrong, but adds nothing).",
             ),
+        ),
+        Rubric(
+            key="geval_groundedness",
+            name="Finding Groundedness",
+            # Code-review replacement for RAG "hallucination"/"faithfulness": those metrics count any
+            # statement not literally in the context as a contradiction, so a correct "this line should
+            # change" finding scores as a hallucination. This asks the right question instead.
+            steps=(
+                "List every finding in the actual review, with the file and line it points to.",
+                "For each finding, check in the diff (in the input) that the referenced code exists and that the "
+                "review describes what that code does correctly. A finding that proposes a different implementation "
+                "is NOT ungrounded just because the proposal is absent from the diff; judge only its claims about "
+                "the existing code.",
+                "A finding is ungrounded if it invents functions, variables, files or behaviour that the diff does "
+                "not show, or misreads what the shown code does.",
+                "Score = grounded findings / total findings. A review with no findings scores 1.0.",
+            ),
+            params=(P.INPUT, P.ACTUAL_OUTPUT),
         ),
         Rubric(
             key="geval_severity",

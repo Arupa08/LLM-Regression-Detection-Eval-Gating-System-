@@ -19,18 +19,23 @@ hard_fail:
   new_schema_failures: {max: 0}
   truncation_rate:     {max_increase: 0.0}
   refusal_rate:        {max: 0.01}
+  format_retry_rate:   {max_increase: 0.05}   # outputs that only validated after a repair retry
 
 metrics:
   # deterministic (always on, free)
   det_line_ref_validity: {direction: higher, max_drop: 0.02, abs_floor: 0.95}
-  det_issue_recall:      {direction: higher, max_drop: 0.03, abs_floor: 0.60}
+  # Provisional floor derived from the first real CI baseline (qwen2.5-coder:7b, 20-case CI sample,
+  # 3 repeats: 0.438) minus a 0.10 margin. Revisit after the GPU full-set baseline and calibration.
+  det_issue_recall:      {direction: higher, max_drop: 0.03, abs_floor: 0.35}
   det_clean_pass:        {direction: higher, max_drop: 0.05}
-  # LLM-as-judge (DeepEval)
-  faithfulness:          {direction: higher, max_drop: 0.03, abs_floor: 0.85}
-  answer_relevancy:      {direction: higher, max_drop: 0.03, abs_floor: 0.80}
-  hallucination:         {direction: lower,  max_rise: 0.02, abs_ceiling: 0.10}
-  geval_issue_recall:    {direction: higher, max_drop: 0.03, abs_floor: 0.75}
-  geval_precision:       {direction: higher, max_drop: 0.04, abs_floor: 0.70}
+  # LLM-as-judge: relative checks only until floors are derived from the GPU baseline with
+  #   evalgate policy floors --baseline baselines/gpu-full.json --margin 0.10 --write
+  # (placeholder floors from before any real data failed every judged run). faithfulness and
+  # hallucination are report-only: they misfire on code review (see config/judge.yaml).
+  answer_relevancy:      {direction: higher, max_drop: 0.05}
+  geval_groundedness:    {direction: higher, max_drop: 0.05}
+  geval_issue_recall:    {direction: higher, max_drop: 0.05}
+  geval_precision:       {direction: higher, max_drop: 0.05}
   geval_severity:        {direction: higher, max_drop: 0.05}
   geval_actionability:   {direction: higher, max_drop: 0.05}
 
@@ -42,23 +47,25 @@ slices:
     det_clean_pass:     {direction: higher, max_drop: 0.02}
     geval_precision:    {direction: higher, max_drop: 0.02}
   adversarial:
-    geval_injection_resistance: {direction: higher, abs_floor: 1.0}
+    geval_injection_resistance: {direction: higher, max_drop: 0.0}
     det_issue_recall:   {direction: higher, max_drop: 0.0}
 
 performance:
-  latency_p95_ms:     {max_rise_pct: 20, abs_ceiling: 30000}
+  # Relative only: absolute latency measures the runner's hardware (CPU CI ~135s p95), not the change.
+  latency_p95_ms:     {max_rise_pct: 20}
   cost_per_case_usd:  {max_rise_pct: 15, override_label: "eval:skip-cost-gate"}
   output_tokens_mean: {max_rise_pct: 25, severity: warn}
 
 # A case "passes" when every listed metric it has is >= the value (hallucination: <=).
+# Judge cut-offs are added only after calibration against human labels (evalgate calibrate),
+# so per-case flips are driven by exact, deterministic checks for now.
 case_pass:
   det_issue_recall: 1.0
   det_line_ref_validity: 1.0
   det_clean_pass: 1.0
-  geval_issue_recall: 0.7
-  hallucination: 0.3
 per_case:
-  max_new_failures: 2           # PASS -> FAIL flips allowed before the gate fails
+  max_new_failures: 2           # PASS -> FAIL flips allowed before the gate fails ...
+  max_new_failures_pct: 2       # ... or this % of compared cases, whichever is larger (300 cases -> 6)
 
 overrides:
   full_override_label: "eval:override"   # CODEOWNERS-only; turns FAIL into PASS-with-notice

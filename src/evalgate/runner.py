@@ -39,6 +39,7 @@ LOWER_IS_BETTER = {"hallucination"}
 class RunOptions:
     repeats: int = 1
     concurrency: int = 8
+    judge_concurrency: int | None = None
     cache_dir: Path | None = None
     schema_path: Path = Path("golden/schemas/review_output.schema.json")
     git_sha: str = ""
@@ -67,6 +68,12 @@ class OutputCache:
             return
         self.dir.mkdir(parents=True, exist_ok=True)
         self._path(case_id, repeat).write_text(out.model_dump_json())
+
+
+def _judge_metric_applies(name: str, category: str) -> bool:
+    from evalgate.metrics.geval_rubrics import RUBRICS, applies
+
+    return applies(name, category) if name in RUBRICS else True
 
 
 def _worst(metric: str) -> float:
@@ -98,6 +105,7 @@ def _merge_repeats(case: GoldenCase, reps: list[CaseResult]) -> CaseResult:
         cost_usd=statistics.mean(r.cost_usd for r in reps),
         judge_cost_usd=sum(r.judge_cost_usd for r in reps),
         served_model=first.served_model, output_sha256=first.output_sha256,
+        format_retries=statistics.mean(r.format_retries for r in reps),
         repeats=len(reps), repeat_metrics=[dict(r.metrics) for r in reps],
     )
 
@@ -116,25 +124,51 @@ async def run_eval(
     target = target or get_target(config)
     fingerprint = config.fingerprint()
     cache = OutputCache(opts.cache_dir, fingerprint)
-    sem = asyncio.Semaphore(opts.concurrency)
     started = time.monotonic()
-    done = 0
     total = len(cases) * opts.repeats
+    progress = {"n": 0}
 
-    async def one(case: GoldenCase, rep: int) -> CaseResult:
-        nonlocal done
-        async with sem:
+    def tick(label: str, case_id: str, rep: int, note: str) -> None:
+        progress["n"] += 1
+        if not opts.quiet:
+            print(f"\r[{label} {progress['n']}/{total}] {case_id} r{rep} {note:<12}", end="", file=sys.stderr, flush=True)
+
+    # Pass 1: run the system under test for every case (cached by config fingerprint).
+    # Doing all app calls before any judge calls keeps one model loaded at a time, which
+    # matters on a single local GPU (Ollama would otherwise swap app/judge models per case).
+    app_sem = asyncio.Semaphore(opts.concurrency)
+
+    async def get_output(case: GoldenCase, rep: int) -> TargetOutput:
+        async with app_sem:
             out = cache.get(case.id, rep)
             if out is None:
                 try:
                     out = await target.run(case, config, rep)
                 except Exception as e:  # noqa: BLE001 - any target failure is a scored outcome
                     out = TargetOutput(raw_text="", latency_ms=0.0, model=config.app_model,
-                                       error=f"{type(e).__name__}: {e}")
+                                       error=f"{type(e).__name__}: {e}"[:500])
                 cache.put(case.id, rep, out)
+            tick("app", case.id, rep, "error" if out.error else "ok")
+            return out
+
+    pairs = [(c, r) for c in cases for r in range(opts.repeats)]
+    outputs = await asyncio.gather(*(get_output(c, r) for c, r in pairs))
+
+    # Pass 2: deterministic checks + LLM judge (optionally on a fixed stratified subset, so a
+    # rate-limited judge scores the SAME cases in the baseline and in every PR run).
+    judged_ids: set[str] | None = None
+    if judge.enabled and judge.judge_sample:
+        from evalgate.golden.loader import select_cases
+
+        judged_ids = {c.id for c in select_cases(cases, sample=judge.judge_sample, seed=1)}
+    progress["n"] = 0
+    judge_sem = asyncio.Semaphore(opts.judge_concurrency or opts.concurrency)
+
+    async def score(case: GoldenCase, rep: int, out: TargetOutput) -> CaseResult:
+        async with judge_sem:
             status, metrics, reasons = deterministic.compute(case, out, opts.schema_path)
             judge_cost = 0.0
-            if judge.enabled and judge_fn is not None:
+            if judge.enabled and judge_fn is not None and (judged_ids is None or case.id in judged_ids):
                 if status is CaseStatus.OK:
                     jm, jr, judge_cost = await judge_fn(case, out)
                     metrics.update(jm)
@@ -142,22 +176,20 @@ async def run_eval(
                 else:
                     # A broken output gets the worst judge score so failures can't hide in averages.
                     for name in opts.judge_metric_names:
-                        metrics[name] = _worst(name)
+                        if _judge_metric_applies(name, case.category):
+                            metrics[name] = _worst(name)
             cost = pricing.cost(out.model, input_tokens=out.input_tokens, output_tokens=out.output_tokens,
                                 cache_read=out.cache_read_tokens, cache_write=out.cache_creation_tokens)
-            done += 1
-            if not opts.quiet:
-                print(f"\r[{done}/{total}] {case.id} r{rep} {status.value:<12}", end="", file=sys.stderr, flush=True)
+            tick("score", case.id, rep, status.value)
             return CaseResult(
                 case_id=case.id, category=case.category, tags=case.tags, split=case.split,
                 status=status, metrics=metrics, reasons=reasons, latency_ms=out.latency_ms,
                 input_tokens=out.input_tokens, output_tokens=out.output_tokens, cost_usd=cost,
-                judge_cost_usd=judge_cost, served_model=out.model,
+                judge_cost_usd=judge_cost, served_model=out.model, format_retries=out.format_retries,
                 output_sha256=hashlib.sha256(out.raw_text.encode()).hexdigest()[:16],
             )
 
-    tasks = [one(c, r) for c in cases for r in range(opts.repeats)]
-    flat = await asyncio.gather(*tasks)
+    flat = await asyncio.gather(*(score(c, r, o) for (c, r), o in zip(pairs, outputs)))
     if not opts.quiet:
         print(file=sys.stderr)
 

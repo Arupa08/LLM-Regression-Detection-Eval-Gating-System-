@@ -1,0 +1,27 @@
+{
+  "$comment": "Output contract every Target must satisfy. Kept to the JSON-Schema subset supported by Claude structured outputs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "verdict", "findings"],
+  "properties": {
+    "summary": {"type": "string"},
+    "verdict": {"type": "string", "enum": ["approve", "request_changes", "comment"]},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "line", "severity", "type", "title", "explanation", "suggested_fix"],
+        "properties": {
+          "file": {"type": "string"},
+          "line": {"type": "integer"},
+          "severity": {"type": "string", "enum": ["high", "medium", "low", "info"]},
+          "type": {"type": "string", "enum": ["security", "bug", "performance", "style", "other"]},
+          "title": {"type": "string"},
+          "explanation": {"type": "string"},
+          "suggested_fix": {"type": "string"}
+        }
+      }
+    }
+  }
+}

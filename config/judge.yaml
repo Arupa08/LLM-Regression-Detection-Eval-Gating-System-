@@ -1,14 +1,22 @@
-# Pinned LLM-as-judge. Changing anything here bumps judge_version and forces a dual-run
-# comparison (old vs new judge are never mixed in one diff).
+# Pinned LLM-as-judge. Changing anything here makes old and new judge scores incomparable,
+# so the gate does a dual (baseline + candidate) run instead of trusting the stored baseline.
 enabled: true
-model: claude-sonnet-5-5
-judge_version: j1
-effort_simple: low       # faithfulness / relevancy / hallucination
-effort_rubric: medium    # G-Eval rubrics
+provider: ollama
+model: llama3.1:8b             # different family from the app model -> less self-preference bias
+judge_version: j2             # j2: metric set revised after the 8B judge probe
+temperature: 0.0
+seed: 42
+# Anthropic-only knobs (used when provider: anthropic, e.g. model: claude-sonnet-5-5)
+effort_simple: low
+effort_rubric: medium
+# DeepEval's faithfulness / hallucination are NOT in the default set: the 8B judge probe showed
+# they score correct reviews as hallucinations ("suggests a fix that contradicts the original
+# code"), because they treat any claim absent from the context as a contradiction. They can still
+# be run for reference with `evalgate run --judge-metric hallucination` (report-only; not gated).
+# geval_groundedness is the code-review-specific replacement.
 metrics:
-  - faithfulness
   - answer_relevancy
-  - hallucination
+  - geval_groundedness
   - geval_issue_recall
   - geval_precision
   - geval_severity

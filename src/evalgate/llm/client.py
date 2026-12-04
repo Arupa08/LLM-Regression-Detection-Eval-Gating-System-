@@ -53,11 +53,22 @@ def refusal_category(message: Any) -> str | None:
 
 def schema_for_structured_output(schema: dict[str, Any]) -> dict[str, Any]:
     """Drop annotation keys ($comment, $schema, title) that structured outputs doesn't need."""
+    annotations = {"$comment", "$schema", "title"}
+
     def strip(node: Any) -> Any:
-        if isinstance(node, dict):
-            return {k: strip(v) for k, v in node.items() if k not in ("$comment", "$schema", "title")}
         if isinstance(node, list):
             return [strip(v) for v in node]
-        return node
+        if not isinstance(node, dict):
+            return node
+        out = {}
+        for k, v in node.items():
+            if k in annotations:
+                continue
+            if k in ("properties", "$defs", "definitions", "patternProperties") and isinstance(v, dict):
+                # keys here are property/definition NAMES (a property may be called "title"), not keywords
+                out[k] = {name: strip(sub) for name, sub in v.items()}
+            else:
+                out[k] = strip(v)
+        return out
 
     return strip(schema)

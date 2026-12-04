@@ -6,9 +6,9 @@ name: eval-reusable
 #
 #   jobs:
 #     eval:
-#       uses: Arupa08/LLM-Regression-Detection/.github/workflows/eval-reusable.yml@main
+#       uses: Arupa08/LLM-Regression-Detection-Eval-Gating-System-/.github/workflows/eval-reusable.yml@main
 #       with: { models-config: config/models.yaml, prompts-dir: prompts }
-#       secrets: { ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }} }
+#       secrets: inherit   # GROQ_API_KEY / GEMINI_API_KEY / ANTHROPIC_API_KEY if your config uses them
 #       permissions: { contents: read, pull-requests: write }
 
 on:
@@ -30,9 +30,21 @@ on:
       repeats:
         type: number
         default: 1
+      sample:
+        description: Cases per run ("all" for the full golden set)
+        type: string
+        default: "20"
+      judge:
+        description: off | config | groq
+        type: string
+        default: "off"
     secrets:
       ANTHROPIC_API_KEY:
-        required: true
+        required: false
+      GROQ_API_KEY:
+        required: false
+      GEMINI_API_KEY:
+        required: false
     outputs:
       exit_code:
         value: ${{ jobs.eval.outputs.exit_code }}
@@ -47,7 +59,7 @@ jobs:
       - name: Check out evalgate
         uses: actions/checkout@v4
         with:
-          repository: Arupa08/LLM-Regression-Detection
+          repository: Arupa08/LLM-Regression-Detection-Eval-Gating-System-
           ref: ${{ inputs.evalgate-ref }}
           path: evalgate
       - name: Check out caller repo
@@ -59,13 +71,29 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: evalgate/target
         run: git worktree add .base "${{ github.event.pull_request.base.sha }}"
+      - name: CI profile
+        id: profile
+        working-directory: evalgate
+        env:
+          EVAL_SAMPLE: ${{ inputs.sample }}
+          EVAL_JUDGE: ${{ inputs.judge }}
+        run: scripts/ci_profile.sh
       - name: Build eval image
         run: docker build -t evalgate:call evalgate
+      - name: Start Ollama + pull models
+        working-directory: evalgate
+        run: >-
+          scripts/ci_ollama.sh "target/${{ inputs.models-config }}" "target/.base/${{ inputs.models-config }}"
+          ${{ steps.profile.outputs.judge_cfg }}
       - name: Run eval + compare
         id: gate
         working-directory: evalgate
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EXTRA_ARGS: ${{ steps.profile.outputs.extra_args }}
+          JUDGE_ARGS: ${{ steps.profile.outputs.judge_args }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           REPEATS: ${{ inputs.repeats }}
           BASELINE: target/${{ inputs.baseline }}
@@ -74,8 +102,9 @@ jobs:
           PROMPTS_REL: ${{ inputs.prompts-dir }}
           CAND_ARGS: --models-config target/${{ inputs.models-config }} --prompts-dir target/${{ inputs.prompts-dir }}
         run: |
-          export EG="docker run --rm -v $PWD:/work -u $(id -u) -e HOME=/tmp -e ANTHROPIC_API_KEY -e GITHUB_SHA \
-            -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID evalgate:call"
+          export EG="docker run --rm --network host -v $PWD:/work -u $(id -u) -e HOME=/tmp \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 -e ANTHROPIC_API_KEY -e GROQ_API_KEY -e GEMINI_API_KEY \
+            -e GITHUB_SHA -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID evalgate:call"
           scripts/ci_eval.sh
           cat results/report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

@@ -15,15 +15,18 @@ import typer
 from evalgate import paths
 from evalgate.config import Pricing, load_judge_config, load_run_config
 from evalgate.golden.loader import GoldenSetError, build_manifest, lint_cases, load_golden, read_cases, select_cases
+from evalgate.compare import JUDGE_IDENTITY_FIELDS
 from evalgate.models import RunResult
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="LLM regression detection & eval gating.")
 golden_app = typer.Typer(no_args_is_help=True, help="Golden-set maintenance.")
 calib_app = typer.Typer(no_args_is_help=True, help="Judge calibration against human labels.")
 feedback_app = typer.Typer(no_args_is_help=True, help="Failure-feedback loop into the golden set.")
+policy_app = typer.Typer(no_args_is_help=True, help="Gate-policy helpers (thresholds from real baselines).")
 app.add_typer(golden_app, name="golden")
 app.add_typer(calib_app, name="calibrate")
 app.add_typer(feedback_app, name="feedback")
+app.add_typer(policy_app, name="policy")
 
 
 def _git(*args: str) -> str:
@@ -60,8 +63,16 @@ def run(
     ids: list[str] = typer.Option([], "--id", help="Only these case ids (repeatable)"),
     split: Optional[str] = typer.Option(None, help="dev | holdout"),
     repeats: int = typer.Option(1, min=1, max=10),
-    concurrency: int = typer.Option(8, min=1, max=64),
+    concurrency: Optional[int] = typer.Option(None, min=1, max=64, help="Default depends on provider (ollama: 2)"),
+    provider: Optional[str] = typer.Option(None, help="Override app provider: ollama | groq | gemini | anthropic | openai_compat"),
     judge: Optional[bool] = typer.Option(None, "--judge/--no-judge", help="Override judge.enabled"),
+    judge_provider: Optional[str] = typer.Option(None, help="Override judge provider"),
+    judge_model: Optional[str] = typer.Option(None, help="Override judge model"),
+    judge_config: Optional[Path] = typer.Option(None, help="Judge config (default: <config-dir>/judge.yaml)"),
+    judge_sample: Optional[int] = typer.Option(None, help="Judge only a fixed stratified subset of N cases"),
+    judge_reasoning: Optional[str] = typer.Option(None, help="reasoning_effort for judges that support it (e.g. gpt-oss: low)"),
+    judge_metric: list[str] = typer.Option([], help="Only these judge metrics (repeatable); default: judge.yaml list"),
+    max_error_rate: float = typer.Option(0.03, help="Exit 2 if more than this share of cases errored (e.g. no API key / server down)"),
     inject: list[str] = typer.Option([], help="Stub regression injection, e.g. recall_drop:0.3 (repeatable)"),
     out: Path = typer.Option(paths.RESULTS_DIR / "run.json", help="Where to write results JSON"),
     cache: bool = typer.Option(True, "--cache/--no-cache", help="Reuse cached target outputs for identical config"),
@@ -75,7 +86,8 @@ def run(
         golden = load_golden(golden_dir)
     except GoldenSetError as e:
         _fail(f"golden set invalid: {e}")
-    overrides = {"target": target, "app_model": model, "effort": effort, "prompt_version": prompt_version}
+    overrides = {"target": target, "app_model": model, "effort": effort, "prompt_version": prompt_version,
+                 "provider": provider}
     cfg = load_run_config(models_config or config_dir / "models.yaml", prompts_dir, overrides=overrides)
     if inject:
         if cfg.target != "stub":
@@ -83,7 +95,17 @@ def run(
         cfg.target_options = {**cfg.target_options, "inject": [parse_inject(s) for s in inject]}
     if cfg.target == "stub":
         cfg.app_model = "stub-oracle"
-    judge_cfg = load_judge_config(config_dir / "judge.yaml", enabled=judge)
+    judge_cfg = load_judge_config(judge_config or config_dir / "judge.yaml", enabled=judge)
+    if judge_provider:
+        judge_cfg.provider = judge_provider
+    if judge_model:
+        judge_cfg.model = judge_model
+    if judge_sample:
+        judge_cfg.judge_sample = judge_sample
+    if judge_reasoning:
+        judge_cfg.extra_body = {**judge_cfg.extra_body, "reasoning_effort": judge_reasoning}
+    if judge_metric:
+        judge_cfg.metrics = list(judge_metric)
     pricing = Pricing.load(config_dir / "pricing.yaml")
 
     cases = select_cases(golden.cases, sample=sample, slices=slice_ or None, ids=ids or None, split=split)
@@ -99,8 +121,12 @@ def run(
         judge_cfg.rubric_version = RUBRIC_VERSION
         judge_fn = build_judge_fn(judge_cfg, pricing)
 
+    from evalgate.llm.providers import default_concurrency
+
+    conc = concurrency or (8 if cfg.target == "stub" else default_concurrency(cfg.provider))
     opts = RunOptions(
-        repeats=repeats, concurrency=concurrency,
+        repeats=repeats, concurrency=conc,
+        judge_concurrency=concurrency or default_concurrency(judge_cfg.provider),
         cache_dir=paths.CACHE_DIR if cache else None,
         schema_path=golden_dir / "schemas" / "review_output.schema.json",
         git_sha=os.environ.get("GITHUB_SHA") or _git("rev-parse", "HEAD"),
@@ -115,11 +141,20 @@ def run(
     g = result.aggregate["global"]
     r = result.aggregate["rates"]
     typer.echo(f"run {result.meta.run_id}: {len(cases)} cases x {repeats} repeat(s) in {result.duration_s}s")
-    typer.echo(f"  target={cfg.target} model={cfg.app_model} prompt={cfg.prompt_version} judge={'on' if judge_cfg.enabled else 'off'}")
+    typer.echo(f"  target={cfg.target} provider={cfg.provider} model={cfg.app_model} prompt={cfg.prompt_version} judge={'on' if judge_cfg.enabled else 'off'}")
     typer.echo(f"  schema_valid={r['schema_valid_rate']:.0%} refusals={r['refusal_rate']:.0%} truncations={r['truncation_rate']:.0%}")
     for k, v in g.items():
         typer.echo(f"  {k:<28} {v['mean']:.3f}  (n={v['n']})")
     typer.echo(f"  eval cost ${result.eval_cost_usd:.4f} -> {out}")
+    err = r["error_rate"]
+    if err > max_error_rate:
+        first = next((c.reasons.get("status", "") for c in result.per_case.values() if c.status.value == "ERROR"), "")
+        typer.secho(f"RUN FAILED: {err:.0%} of cases errored (limit {max_error_rate:.0%}). First error: {first}",
+                    fg=typer.colors.RED, err=True)
+        if cfg.provider == "ollama" and "Connection" in first:
+            typer.secho(f"hint: is Ollama running? Start it with `ollama serve` and `ollama pull {cfg.app_model}`",
+                        err=True)
+        raise typer.Exit(2)
 
 
 # ----------------------------------------------------------------------------- golden
@@ -216,6 +251,11 @@ def check_baseline(
     golden_dir: Path = typer.Option(paths.GOLDEN_DIR, "--golden"),
     config_dir: Path = typer.Option(paths.CONFIG_DIR),
     judge: Optional[bool] = typer.Option(None, "--judge/--no-judge"),
+    judge_config: Optional[Path] = typer.Option(None),
+    judge_provider: Optional[str] = typer.Option(None),
+    judge_model: Optional[str] = typer.Option(None),
+    judge_sample: Optional[int] = typer.Option(None),
+    judge_reasoning: Optional[str] = typer.Option(None),
 ) -> None:
     """Exit 0 if the baseline is comparable with the current golden set + judge, 3 if a dual run is needed."""
     if not baseline.exists():
@@ -226,7 +266,12 @@ def check_baseline(
     problems = []
     if base.meta.golden.sha256 != golden.sha256:
         problems.append(f"golden changed: baseline v{base.meta.golden.version} vs current v{golden.version}")
-    jc = load_judge_config(config_dir / "judge.yaml", enabled=judge)
+    jc = load_judge_config(judge_config or config_dir / "judge.yaml", enabled=judge)
+    jc.provider = judge_provider or jc.provider
+    jc.model = judge_model or jc.model
+    jc.judge_sample = judge_sample or jc.judge_sample
+    if judge_reasoning:
+        jc.extra_body = {**jc.extra_body, "reasoning_effort": judge_reasoning}
     if jc.enabled:
         from evalgate.metrics.geval_rubrics import RUBRIC_VERSION
 
@@ -235,7 +280,7 @@ def check_baseline(
         if not bj.enabled:
             problems.append("baseline has no judge scores")
         else:
-            for f in ("model", "judge_version", "rubric_version", "effort_simple", "effort_rubric"):
+            for f in JUDGE_IDENTITY_FIELDS:
                 if getattr(bj, f) != getattr(jc, f):
                     problems.append(f"judge {f}: {getattr(bj, f)} -> {getattr(jc, f)}")
     if problems:
@@ -251,11 +296,16 @@ def promote_baseline(
     run_file: Path = typer.Argument(..., help="A full (non-sampled) run to become the new baseline"),
     baseline: Path = typer.Option(paths.BASELINES_DIR / "main.json"),
     history: bool = typer.Option(True, help="Also snapshot to baselines/history/<sha>.json"),
+    allow_sampled: bool = typer.Option(False, help="Allow a sampled run (CI profiles that always use the same sample)"),
+    force: bool = typer.Option(False, help="Promote even if some cases errored"),
 ) -> None:
     """Install a run as the main-branch baseline."""
     run_ = _load_run(run_file)
-    if run_.meta.sampled:
-        _fail("refusing to promote a sampled run to baseline")
+    if run_.meta.sampled and not allow_sampled:
+        _fail("refusing to promote a sampled run to baseline (use --allow-sampled for a fixed CI sample)")
+    errors = run_.aggregate.get("rates", {}).get("error_rate", 0.0)
+    if errors > 0 and not force:
+        _fail(f"refusing to promote a run where {errors:.0%} of cases errored (use --force to override)")
     baseline.parent.mkdir(parents=True, exist_ok=True)
     text = run_.model_dump_json(indent=1)
     baseline.write_text(text, encoding="utf-8")
@@ -358,6 +408,36 @@ def feedback_accept(
                f"{res['redactions']} redaction(s))")
     for s_ in res["skipped"]:
         typer.echo(f"  skipped {s_}")
+
+
+# ----------------------------------------------------------------------------- policy
+
+
+@policy_app.command("floors")
+def policy_floors(
+    baseline: Path = typer.Option(Path("baselines") / "gpu-full.json", help="A full, judged baseline run"),
+    margin: float = typer.Option(0.10, help="Floor = baseline mean - max(margin, 2 x noise band)"),
+    metric: list[str] = typer.Option([], help="Restrict to these metrics (default: judge metrics, not report-only)"),
+    policy: Path = typer.Option(paths.CONFIG_DIR / "thresholds.yaml"),
+    write: bool = typer.Option(False, help="Write the floors into thresholds.yaml (otherwise just print)"),
+) -> None:
+    """Suggest (or write) absolute floors for judge metrics from a real baseline."""
+    from evalgate.policy import suggest_floors, write_floors
+
+    run_ = _load_run(baseline)
+    if run_.meta.sampled:
+        typer.secho("warning: baseline is a sampled run; floors from a full run are more reliable", err=True)
+    if not run_.meta.judge.enabled:
+        _fail("baseline has no judge scores; run it with the judge enabled")
+    sugg = suggest_floors(run_, margin, metric or None)
+    if not sugg:
+        _fail("no judge metrics found in the baseline")
+    for name, v in sugg.items():
+        typer.echo(f"  {name:<28} baseline {v['baseline']:.3f} (n={v['n']}, noise {v['noise_band']}) "
+                   f"- margin {v['margin']:.2f} -> floor {v['floor']:.2f}")
+    if write:
+        changed = write_floors(policy, {k: v["floor"] for k, v in sugg.items()}, run_.meta.run_id)
+        typer.echo(f"wrote floors for {len(changed)} metric(s) into {policy}: {', '.join(changed)}")
 
 
 def _load_run(path: Path) -> RunResult:

@@ -2,6 +2,14 @@ name: eval-gate
 
 # The merge gate. Make the "eval-gate / gate" check REQUIRED in branch protection.
 # It always reports: success when nothing eval-relevant changed, otherwise the verdict.
+#
+# CI profile (repo Settings -> Variables; must match eval-baseline.yml, which reads the same):
+#   EVAL_SAMPLE       cases per run, "all" for the full golden set        (default 20)
+#   EVAL_JUDGE        off | config | groq                                  (default off)
+#                     off    = deterministic metrics only (fast on CPU runners)
+#                     config = config/judge.yaml via Ollama on the runner (slow on CPU)
+#                     groq   = free hosted judge; needs the GROQ_API_KEY secret
+#   EVAL_JUDGE_MODEL  judge model when EVAL_JUDGE=groq                      (default openai/gpt-oss-120b; 5 judged cases)
 
 on:
   pull_request:
@@ -13,7 +21,12 @@ permissions:
 
 concurrency:
   group: eval-${{ github.event.pull_request.number }}
-  cancel-in-progress: true   # a new push cancels the old (paid) run
+  cancel-in-progress: true   # a new push cancels the old run
+
+env:
+  EVAL_SAMPLE: ${{ vars.EVAL_SAMPLE || '20' }}
+  EVAL_JUDGE: ${{ vars.EVAL_JUDGE || 'off' }}
+  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'openai/gpt-oss-120b' }}
 
 jobs:
   changes:
@@ -45,7 +58,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.fork != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       exit_code: ${{ steps.gate.outputs.exit_code }}
     steps:
@@ -54,22 +67,40 @@ jobs:
           fetch-depth: 0
       - name: Check out PR base (for dual runs)
         run: git worktree add .base "${{ github.event.pull_request.base.sha }}"
+      - name: CI profile
+        id: profile
+        run: scripts/ci_profile.sh
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-${{ hashFiles('config/models.yaml', 'config/judge.yaml') }}
+          restore-keys: ollama-
       - name: Build eval image
         run: docker build -t evalgate:pr .
+      - name: Start Ollama + pull models
+        run: scripts/ci_ollama.sh config/models.yaml .base/config/models.yaml ${{ steps.profile.outputs.judge_cfg }}
       - name: Run eval + compare
         id: gate
         env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           REPEATS: ${{ contains(github.event.pull_request.labels.*.name, 'eval:full') && 3 || 1 }}
           BASE_DIR: .base
+          EXTRA_ARGS: ${{ steps.profile.outputs.extra_args }}
+          JUDGE_ARGS: ${{ steps.profile.outputs.judge_args }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::error::ANTHROPIC_API_KEY secret is not set"; exit 1; fi
-          export EG="docker run --rm -v $PWD:/work -u $(id -u) -e HOME=/tmp -e ANTHROPIC_API_KEY \
-            -e GITHUB_SHA=${{ github.event.pull_request.head.sha }} -e GITHUB_HEAD_REF \
-            -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID evalgate:pr"
+          export EG="docker run --rm --network host -v $PWD:/work -u $(id -u) -e HOME=/tmp \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 -e GROQ_API_KEY -e GEMINI_API_KEY -e ANTHROPIC_API_KEY \
+            -e GITHUB_SHA=$HEAD_SHA -e GITHUB_HEAD_REF -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID evalgate:pr"
           scripts/ci_eval.sh
           cat results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Make model cache readable for actions/cache
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.ollama || true
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
@@ -107,12 +138,12 @@ jobs:
         run: |
           if [ "$RELEVANT" != "true" ]; then echo "No eval-relevant changes: gate passes."; exit 0; fi
           if [ "$FORK" = "true" ]; then
-            echo "::error::Fork PRs can't use the API key. A maintainer must push the branch to this repo to run the gate."; exit 1
+            echo "::error::Fork PRs can't use repository secrets. A maintainer must push the branch to this repo to run the gate."; exit 1
           fi
           if [ "$EVAL_RESULT" != "success" ]; then echo "::error::eval job $EVAL_RESULT"; exit 1; fi
           case "$EXIT_CODE" in
             0) echo "Gate PASS";;
             1) echo "::error::Gate FAIL: regressions past thresholds (see PR comment)"; exit 1;;
-            2) echo "::error::Gate INCONCLUSIVE: too many errors or incomparable runs; re-run"; exit 1;;
+            2) echo "::error::Gate INCONCLUSIVE: run failed, too many errors, or incomparable runs"; exit 1;;
             *) echo "::error::unexpected gate exit code '$EXIT_CODE'"; exit 1;;
           esac

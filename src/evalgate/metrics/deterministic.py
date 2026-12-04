@@ -63,6 +63,8 @@ def compute(case: GoldenCase, output: TargetOutput, schema_path: Path) -> tuple[
     metrics["det_schema_valid"] = 1.0 if ok else 0.0
     if problems:
         reasons["status"] = "; ".join(problems)
+    if status in (CaseStatus.SCHEMA_FAIL, CaseStatus.TRUNCATED) and output.raw_text:
+        reasons["raw_excerpt"] = output.raw_text[:300]  # keep evidence for debugging prompt/format regressions
 
     findings: list[dict[str, Any]] = output.parsed.get("findings", []) if ok and output.parsed else []
 

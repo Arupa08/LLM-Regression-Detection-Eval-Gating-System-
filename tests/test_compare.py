@@ -18,9 +18,9 @@ PRICING = Pricing({"stub-oracle": {"input": 4.0, "output": 20.0}})
 
 
 def run(inject=None, repeats=1, cases=None, judge=None):
-    golden = load_golden(ROOT / "golden")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
     cfg = RunConfig(target="stub", app_model="stub-oracle", target_options={"inject": inject or []})
-    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "golden/schemas/review_output.schema.json",
+    opts = RunOptions(repeats=repeats, quiet=True, schema_path=ROOT / "tests/fixtures/golden/schemas/review_output.schema.json",
                       sampled=cases is not None)
     return asyncio.run(run_eval(golden, cases or golden.cases, cfg, judge or JudgeConfig(enabled=False), PRICING, opts))
 
@@ -111,7 +111,7 @@ def test_judge_change_is_inconclusive():
 
 
 def test_sampled_candidate_compares_on_overlap(baseline):
-    golden = load_golden(ROOT / "golden")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
     comp = compare(baseline, run(cases=golden.cases[:8]), POLICY)
     assert comp.n_paired == 8
     assert any("sampled" in n for n in comp.notes)
@@ -131,3 +131,34 @@ def test_policy_noise_band_widens_threshold(baseline):
     chk = next(m for m in comp.metric_checks if m.metric == "det_issue_recall" and m.scope == "global")
     assert chk.effective_threshold == pytest.approx(0.9)
     assert chk.status is not Status.FAIL
+
+
+def test_format_retry_rate_is_gated(baseline):
+    cand = run()
+    for c in list(cand.per_case.values())[:5]:
+        c.format_retries = 1.0
+    comp = compare(baseline, cand, POLICY)
+    assert {c.name: c.status for c in comp.hard_checks}["format_retry_rate"] is Status.FAIL
+
+
+def test_policy_floors_from_baseline(tmp_path):
+    import shutil
+
+    from evalgate.policy import suggest_floors, write_floors
+
+    b = run(repeats=1)
+    b.aggregate["global"]["geval_issue_recall"] = {"mean": 0.62, "n": 20}
+    b.aggregate["global"]["hallucination"] = {"mean": 0.8, "n": 20}       # report-only: no floor
+    b.aggregate["noise_band"] = {"geval_issue_recall": 0.07}
+    s = suggest_floors(b, 0.10)
+    assert set(s) == {"geval_issue_recall"}
+    assert s["geval_issue_recall"]["floor"] == 0.48  # margin raised to 2 x noise (0.14)
+
+    t = tmp_path / "thresholds.yaml"
+    shutil.copy(ROOT / "config" / "thresholds.yaml", t)
+    assert write_floors(t, {"geval_issue_recall": 0.48}, "run-x") == ["geval_issue_recall"]
+    from evalgate.config import read_yaml
+
+    pol = read_yaml(t)
+    assert pol["metrics"]["geval_issue_recall"] == {"direction": "higher", "max_drop": 0.05, "abs_floor": 0.48}
+    assert "abs_floor" not in pol["slices"]["security"]["det_issue_recall"]  # slices untouched

@@ -2,23 +2,44 @@
 
 Every prompt or model change is scored against a versioned golden set before it can merge. If quality, safety, format, latency or cost regress past set thresholds compared with the `main` baseline, the PR is blocked and a metric-diff comment is posted.
 
-- **Harness:** DeepEval with a pinned Claude judge. Metrics: faithfulness, answer relevancy, hallucination rate, and five G-Eval rubrics (issue recall, precision, severity, actionability, prompt-injection resistance).
+- **Harness:** DeepEval with a pinned LLM judge. Metrics: faithfulness, answer relevancy, hallucination rate, and five G-Eval rubrics (issue recall, precision, severity, actionability, prompt-injection resistance).
 - **Deterministic checks:** JSON schema, line references that really exist in the diff, exact issue recall, false positives on clean diffs, refusals, truncation, latency, tokens and cost.
+- **Golden set:** 300 versioned cases. 135 come from real bugs (BugsInPy), 45 from mutations of real code, and 100 from templates covering security, performance, style and prompt injection. See the [data card](golden/README.md).
 - **Gate:** each case is compared with its own baseline result, using bootstrap 95% CIs and a noise band learned from repeats. Also gated: hard fails, per-slice rules (e.g. security recall may never drop) and PASS→FAIL case flips.
-- **CI:** Dockerized run in GitHub Actions, sticky PR comment, a required `eval-gate` check, auto-refreshed baseline, nightly drift detection, and a reusable workflow for other repos.
+- **Providers:** **Ollama (free, local, default)**, Groq, Gemini, any OpenAI-compatible server, or Anthropic. The provider is a config change; temperature 0 plus a fixed seed gives near-deterministic local runs.
+- **CI:** Dockerized run in GitHub Actions with an Ollama container, sticky PR comment, a required `eval-gate` check, auto-refreshed baseline, nightly drift detection, and a reusable workflow for other repos.
 
 See [`architecture.md`](architecture.md) for the full design.
 
-## Quick start
+## Quick start (Windows + Ollama, free)
 
-```bash
-python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.lock && pip install -e ".[dev]"
-pytest -q                                            # 43 offline tests, no API calls
-evalgate golden validate
-```
+1. Install [Ollama](https://ollama.com/download), then pull the default models (each about 5 GB; run one at a time on an 8 GB GPU):
 
-### Free dry run (stub target, no API key)
+   ```powershell
+   ollama pull qwen2.5-coder:7b     # system under test
+   ollama pull llama3.1:8b          # judge (different family -> less self-preference bias)
+   ```
+
+2. Set up the project:
+
+   ```powershell
+   py -3.12 -m venv .venv; .venv\Scripts\activate
+   pip install -r requirements.lock; pip install -e ".[dev]"
+   pytest -q                                   # offline unit tests
+   evalgate golden validate                    # 300 cases
+   ```
+
+3. Run the eval:
+
+   ```powershell
+   evalgate run --sample 10 --out results\smoke.json             # ~minutes on a GPU
+   evalgate run --repeats 3 --out results\main.json               # full judged baseline (allow a few hours)
+   evalgate promote-baseline results\main.json
+   ```
+
+The runner makes all app calls first, then all judge calls, so only one model needs to be loaded at a time.
+
+### Free dry run (stub target, no model at all)
 
 ```bash
 evalgate run --target stub --no-judge --repeats 3 --out results/base.json
@@ -27,30 +48,25 @@ evalgate run --target stub --no-judge --inject recall_drop:0.3 --inject hallucin
 evalgate compare --baseline results/baseline.json --candidate results/bad.json   # exit 1, see results/report.md
 ```
 
-Stub injections: `recall_drop`, `hallucinate`, `schema_break`, `refuse`, `truncate`, `slow`, `verbose`, `severity_flip`. Format: `kind:rate[@slice,slice]` or `kind:factor=1.5`.
+Stub injections: `recall_drop`, `hallucinate`, `schema_break`, `refuse`, `truncate`, `slow`, `verbose`, `severity_flip`.
 
-### Real run (Claude)
+### Other providers
 
-```bash
-export ANTHROPIC_API_KEY=...                          # PowerShell: $env:ANTHROPIC_API_KEY="..."
-evalgate run --sample 5 --out results/smoke.json      # cheap smoke test first
-evalgate run --repeats 3 --out results/main.json      # full baseline
-evalgate promote-baseline results/main.json           # writes baselines/main.json
-```
+Set `provider` / `app_model` in `config/models.yaml` (and `provider` / `model` in `config/judge.yaml`), and put the key in an environment variable. Keys are never stored in config.
 
-Config lives in `config/`:
-- `models.yaml`: the system under test (model, effort, prompt).
-- `judge.yaml`: the pinned judge.
-- `thresholds.yaml`: the gate policy.
-- `pricing.yaml`: $ per 1M tokens.
-
-Prompts are versioned in `prompts/code_review/`. To change one, add `system.v2.md`, point `manifest.yaml` → `active: v2`, and open a PR.
+| provider | example model | key env var |
+|---|---|---|
+| `ollama` | `qwen2.5-coder:7b` | none |
+| `groq` | `openai/gpt-oss-120b` | `GROQ_API_KEY` (free tier; ~8k tokens/min) |
+| `gemini` | `gemini-2.5-flash` | `GEMINI_API_KEY` (free tier) |
+| `anthropic` | `claude-opus-5-5` | `ANTHROPIC_API_KEY` |
+| `openai_compat` | anything (vLLM, LM Studio…) | `OPENAI_API_KEY` + `base_url` |
 
 ### Docker
 
 ```bash
 docker build -t evalgate .
-docker run --rm -v "$PWD:/work" -e ANTHROPIC_API_KEY evalgate run --sample 5
+docker run --rm --network host -v "$PWD:/work" evalgate run --sample 5
 ```
 
 ## CLI
@@ -67,8 +83,15 @@ docker run --rm -v "$PWD:/work" -e ANTHROPIC_API_KEY evalgate run --sample 5
 
 ## GitHub setup
 
-1. Add the repository secret `ANTHROPIC_API_KEY`.
-2. In branch protection for `main`, require the checks **`eval-gate / gate`** and **`ci / test`**.
+1. In branch protection for `main`, require the checks **`eval-gate / gate`** and **`ci / test`**.
+2. CI runs Ollama on GitHub's CPU runners, so the default CI profile is a fixed **20-case sample with the judge off** (deterministic metrics only). Change it with repository **Variables**:
+   - `EVAL_SAMPLE`: number of cases, or `all`.
+   - `EVAL_JUDGE`:
+     - `off`: deterministic metrics only.
+     - `config`: the Ollama judge from `config/judge.yaml`. Slow on CPU.
+     - `groq`: a free hosted judge; add the `GROQ_API_KEY` secret.
+
+   The full judged 300-case run is meant for your GPU (`evalgate run --repeats 3`).
 3. Optional: enable *Allow auto-merge* and add the secret `BASELINE_BOT_TOKEN` (a fine-grained PAT with contents + pull-requests write), so baseline-refresh PRs can merge themselves.
 4. PR labels:
    - `eval:full`: 3 repeats.
@@ -82,11 +105,11 @@ docker run --rm -v "$PWD:/work" -e ANTHROPIC_API_KEY evalgate run --sample 5
 |---|---|
 | 1 Skeleton, golden loader, stub target | ✅ |
 | 2 Deterministic metrics | ✅ |
-| 3 Claude target + DeepEval judge | ✅ code + offline tests; needs an API key for live runs |
+| 3 LLM target + DeepEval judge (Ollama / Groq / Gemini / Anthropic) | ✅ live-tested against a real Ollama server in CI (`ollama-smoke`: 100% schema-valid, judge scores produced) |
 | 4 G-Eval rubrics | ✅ (rubric r1) |
 | 5 Comparator + gate + PR comment | ✅ |
-| 6 Golden set → 300 cases | ⏳ 20 seed cases; generator in `scripts/build_seed_cases.py` |
-| 7 Docker + GitHub Actions | ✅ (actionlint-clean; Docker flow tested locally) |
+| 6 Golden set → 300 cases | ✅ v1.0.0 (BugsInPy + mutations + templates), reproducible build |
+| 7 Docker + GitHub Actions | ✅ ci + ollama-smoke green on GitHub; full PR gate (7B on CPU, 20-case sample) not yet exercised by a real PR |
 | 8 Judge calibration | ✅ tooling; needs ~80 human-labelled items |
 | 9 Nightly + feedback loop | ✅ tooling |
 | 10 Code Review Assistant hookup | ✅ `eval-reusable.yml` + `http` target; waiting on the assistant |

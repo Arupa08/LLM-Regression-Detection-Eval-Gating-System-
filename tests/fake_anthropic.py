@@ -93,3 +93,43 @@ class FakeAsync:
 
         self.messages = SimpleNamespace(create=create, parse=parse)
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=create))
+
+
+# ----------------------------------------------------------------------------- OpenAI-compatible (Ollama)
+
+
+class _Completions:
+    def __init__(self, log: list):
+        self.log = log
+
+    def _create(self, **kw):
+        self.log.append(kw)
+        rf = kw.get("response_format") or {}
+        if rf.get("type") == "json_schema":
+            js = rf["json_schema"]
+            content = json.dumps(REVIEW) if js["name"] == "code_review" else json.dumps(
+                _fill(js["schema"], js["schema"].get("$defs", {})))
+        else:
+            content = "A plain-text judge answer."
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content, refusal=None), finish_reason="stop")],
+            usage=SimpleNamespace(prompt_tokens=900, completion_tokens=200), model=kw["model"],
+        )
+
+
+class FakeOpenAISync:
+    def __init__(self):
+        self.log: list = []
+        c = _Completions(self.log)
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=c._create))
+
+
+class FakeOpenAIAsync:
+    def __init__(self):
+        self.log: list = []
+        c = _Completions(self.log)
+
+        async def create(**kw):
+            return c._create(**kw)
+
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))

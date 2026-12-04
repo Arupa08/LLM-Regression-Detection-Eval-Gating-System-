@@ -113,10 +113,20 @@ def build_metrics(names: list[str], category: str, simple: ClaudeJudge, rubric: 
     return metrics
 
 
+def make_judges(cfg: JudgeConfig, pricing: Pricing):
+    """(simple-metric judge, rubric judge). Effort only differs for the Anthropic provider."""
+    if cfg.provider == "anthropic":
+        return (ClaudeJudge(cfg.model, effort=cfg.effort_simple, pricing=pricing),
+                ClaudeJudge(cfg.model, effort=cfg.effort_rubric, pricing=pricing))
+    from evalgate.llm.openai_judge import OpenAICompatJudge
+
+    j = OpenAICompatJudge(cfg.model, cfg, pricing)
+    return j, j
+
+
 def build_judge_fn(cfg: JudgeConfig, pricing: Pricing):
     async def judge_case(case: GoldenCase, output: TargetOutput):
-        simple = ClaudeJudge(cfg.model, effort=cfg.effort_simple, pricing=pricing)
-        rubric = ClaudeJudge(cfg.model, effort=cfg.effort_rubric, pricing=pricing)
+        simple, rubric = make_judges(cfg, pricing)
         metrics = build_metrics(cfg.metrics, case.category, simple, rubric)
         tc = build_test_case(case, output)
 
@@ -141,6 +151,6 @@ def build_judge_fn(cfg: JudgeConfig, pricing: Pricing):
                 scores[name] = round(score, 4)
                 if reason:
                     reasons[name] = reason[:500]
-        return scores, reasons, simple.cost_usd + rubric.cost_usd
+        return scores, reasons, simple.cost_usd + (rubric.cost_usd if rubric is not simple else 0.0)
 
     return judge_case

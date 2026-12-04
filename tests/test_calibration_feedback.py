@@ -54,7 +54,7 @@ def test_scrub_secrets_keeps_line_count():
 
 
 def test_collect_from_run_marks_failures():
-    golden = load_golden(ROOT / "golden")
+    golden = load_golden(ROOT / "tests" / "fixtures" / "golden")
     run = fake_run({"cr-0005": 0.2, "cr-0006": 1.0})
     rows = collect_from_run(run, golden.by_id(), {"geval_issue_recall": 0.7})
     assert [r["source_case"] for r in rows] == ["cr-0005"]
@@ -63,7 +63,7 @@ def test_collect_from_run_marks_failures():
 
 def test_accept_appends_dedupes_and_bumps_version(tmp_path):
     gdir = tmp_path / "golden"
-    shutil.copytree(ROOT / "golden", gdir)
+    shutil.copytree(ROOT / "tests" / "fixtures" / "golden", gdir)
     base = load_golden(gdir)
     new_case = base.by_id()["cr-0005"].model_dump(mode="json")
     new_case["input"]["diff"] = new_case["input"]["diff"].replace("page_size + 1", "page_size + 2")
