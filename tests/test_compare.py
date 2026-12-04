@@ -80,8 +80,19 @@ def test_cost_rise_fails_unless_overridden(baseline):
     assert comp2.verdict is not Verdict.FAIL
 
 
-def test_latency_regression(baseline):
+def test_latency_regression_warns_in_ci_policy(baseline):
+    # config/thresholds.yaml: latency is warn-only (shared CI runners are too noisy to block on)
     comp = compare(baseline, run([{"kind": "slow", "rate": 1.0, "factor": 1.5}]), POLICY)
+    assert {c.name: c.status for c in comp.perf_checks}["latency_p95_ms"] is Status.WARN
+    assert comp.verdict is not Verdict.FAIL
+
+
+def test_latency_regression_can_block(baseline):
+    import copy
+
+    policy = copy.deepcopy(POLICY)
+    policy["performance"]["latency_p95_ms"].pop("severity", None)
+    comp = compare(baseline, run([{"kind": "slow", "rate": 1.0, "factor": 1.5}]), policy)
     assert {c.name: c.status for c in comp.perf_checks}["latency_p95_ms"] is Status.FAIL
 
 

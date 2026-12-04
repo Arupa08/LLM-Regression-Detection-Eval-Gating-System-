@@ -126,7 +126,9 @@ jobs:
 
   gate:
     needs: [changes, eval]
-    if: always()
+    # !cancelled(): a run superseded by a newer push is shown as cancelled, not as a failed gate.
+    # (An eval job that times out still reaches this job and fails the gate.)
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Decide

@@ -99,7 +99,15 @@ jobs:
           git add baselines/
           git commit -m "chore(eval): update baseline for ${GITHUB_SHA::7}"
           git push -u origin "$branch"
-          gh pr create --base main --head "$branch" \
-            --title "chore(eval): update baseline for ${GITHUB_SHA::7}" \
-            --body "Automated baseline refresh after ${GITHUB_SHA} (CI profile: sample=${EVAL_SAMPLE}, judge=${EVAL_JUDGE}, 3 repeats)."
-          gh pr merge "$branch" --auto --squash || echo "::warning::enable 'Allow auto-merge' in repo settings, or merge the baseline PR manually"
+          # The baseline is already safe on $branch. If the repo doesn't let Actions open PRs
+          # (Settings -> Actions -> General -> "Allow GitHub Actions to create and approve pull requests"),
+          # warn with a one-click link instead of failing the whole run.
+          if gh pr create --base main --head "$branch" \
+              --title "chore(eval): update baseline for ${GITHUB_SHA::7}" \
+              --body "Automated baseline refresh after ${GITHUB_SHA} (CI profile: sample=${EVAL_SAMPLE}, judge=${EVAL_JUDGE}, 3 repeats)."; then
+            gh pr merge "$branch" --auto --squash || echo "::warning::enable 'Allow auto-merge' in repo settings, or merge the baseline PR manually"
+          else
+            url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1"
+            echo "::warning::Actions may not open PRs here. Baseline pushed to ${branch}; open the PR: ${url}"
+            echo "Baseline pushed to \`${branch}\`. [Open the baseline PR](${url})" >> "$GITHUB_STEP_SUMMARY"
+          fi
