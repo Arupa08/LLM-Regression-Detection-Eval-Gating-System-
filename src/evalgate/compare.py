@@ -281,7 +281,9 @@ def compare(baseline: RunResult, candidate: RunResult, policy: dict[str, Any], l
         comp.inconclusive_reasons.append(f"only {scored_pct:.1f}% of cases scored (errors)")
     jerr = candidate.aggregate.get("rates", {}).get("judge_error_pct", 0.0)
     if jerr > g.get("max_judge_error_pct", 2):
-        comp.inconclusive_reasons.append(f"judge error rate {jerr:.1f}%")
+        first = next((r for c in candidate.per_case.values() for r in c.reasons.values()
+                      if isinstance(r, str) and r.startswith("JUDGE_ERROR")), "")
+        comp.inconclusive_reasons.append(f"judge error rate {jerr:.1f}%" + (f": {first[12:200]}" if first else ""))
 
     # --- hard checks
     hf = policy.get("hard_fail", {})

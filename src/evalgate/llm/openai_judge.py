@@ -30,6 +30,21 @@ SERIAL_PROVIDERS = {"groq", "gemini"}
 MAX_RATE_LIMIT_RETRIES = 12
 _async_gates: dict[str, asyncio.Semaphore] = {}  # key: provider + event loop
 _sync_gates: dict[str, threading.Semaphore] = {}
+# A per-day limit (Groq: tokens or requests per day) won't clear by waiting a minute: fail
+# fast so the gate reports INCONCLUSIVE in minutes instead of retrying until the job times out.
+_DAILY = re.compile(r"per day|\((?:TPD|RPD)\)", re.I)
+_exhausted: dict[str, str] = {}
+
+
+class JudgeQuotaExhausted(RuntimeError):
+    pass
+
+
+def _check_daily(provider: str, err: Exception) -> None:
+    if _DAILY.search(str(err)):
+        _exhausted[provider] = (f"{provider} daily quota exhausted ({str(err)[:160]}). Re-run later, "
+                                f"or set the EVAL_JUDGE repo variable to off.")
+        raise JudgeQuotaExhausted(_exhausted[provider]) from err
 
 
 def _retry_after(err: Exception) -> float:
@@ -53,13 +68,16 @@ async def _acall(provider: str, fn, **req):
     gate = _async_gates.setdefault(key, asyncio.Semaphore(1 if provider in SERIAL_PROVIDERS else 64))
     for attempt in range(MAX_RATE_LIMIT_RETRIES):
         async with gate:
+            if provider in _exhausted:
+                raise JudgeQuotaExhausted(_exhausted[provider])
             try:
                 return await fn(**req)
             except openai.RateLimitError as e:
+                _check_daily(provider, e)
                 if attempt == MAX_RATE_LIMIT_RETRIES - 1:
                     raise
                 wait = _retry_after(e)
-            await asyncio.sleep(wait)  # sleep holding the gate so other calls don't burst the window
+            await asyncio.sleep(wait)
 
 
 def _call(provider: str, fn, **req):
@@ -68,9 +86,12 @@ def _call(provider: str, fn, **req):
     gate = _sync_gates.setdefault(provider, threading.Semaphore(1 if provider in SERIAL_PROVIDERS else 64))
     for attempt in range(MAX_RATE_LIMIT_RETRIES):
         with gate:
+            if provider in _exhausted:
+                raise JudgeQuotaExhausted(_exhausted[provider])
             try:
                 return fn(**req)
             except openai.RateLimitError as e:
+                _check_daily(provider, e)
                 if attempt == MAX_RATE_LIMIT_RETRIES - 1:
                     raise
                 time.sleep(_retry_after(e))

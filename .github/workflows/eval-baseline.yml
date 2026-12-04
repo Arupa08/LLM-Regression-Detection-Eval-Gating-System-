@@ -37,6 +37,12 @@ jobs:
       - name: CI profile
         id: profile
         run: scripts/ci_profile.sh
+      - name: Cache judge verdicts (unchanged outputs are not re-judged)
+        uses: actions/cache@v4
+        with:
+          path: .cache/judge
+          key: judge-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: judge-
       - name: Cache Ollama models
         uses: actions/cache@v4
         with:

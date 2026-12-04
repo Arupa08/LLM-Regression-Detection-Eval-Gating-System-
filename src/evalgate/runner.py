@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import statistics
 import sys
 import time
@@ -47,6 +48,40 @@ class RunOptions:
     sampled: bool = False
     quiet: bool = False
     judge_metric_names: list[str] = field(default_factory=list)
+
+
+class JudgeCache:
+    """Judge verdicts keyed by (judge identity, case, exact output text).
+
+    The judge is the rate-limited, paid part of a run. A PR that doesn't change a case's
+    output (same prompt/model, deterministic decoding) reuses the verdict instead of
+    re-asking the judge. Verdicts with judge errors are never cached.
+    """
+
+    def __init__(self, root: Path | None, judge: JudgeConfig):
+        fp = hashlib.sha256(json.dumps(judge.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()[:16]
+        self.dir = root / "judge" / fp if root else None
+        self.hits = 0
+
+    def _path(self, case_id: str, out: TargetOutput) -> Path:
+        assert self.dir is not None
+        return self.dir / f"{case_id}__{hashlib.sha256(out.raw_text.encode()).hexdigest()[:16]}.json"
+
+    def get(self, case_id: str, out: TargetOutput):
+        if self.dir is None:
+            return None
+        p = self._path(case_id, out)
+        if not p.exists():
+            return None
+        d = json.loads(p.read_text(encoding="utf-8"))
+        self.hits += 1
+        return d["scores"], d["reasons"], 0.0
+
+    def put(self, case_id: str, out: TargetOutput, scores: dict, reasons: dict) -> None:
+        if self.dir is None or any(v is None for v in scores.values()):
+            return
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self._path(case_id, out).write_text(json.dumps({"scores": scores, "reasons": reasons}), encoding="utf-8")
 
 
 class OutputCache:
@@ -124,6 +159,7 @@ async def run_eval(
     target = target or get_target(config)
     fingerprint = config.fingerprint()
     cache = OutputCache(opts.cache_dir, fingerprint)
+    jcache = JudgeCache(opts.cache_dir, judge)
     started = time.monotonic()
     total = len(cases) * opts.repeats
     progress = {"n": 0}
@@ -170,7 +206,12 @@ async def run_eval(
             judge_cost = 0.0
             if judge.enabled and judge_fn is not None and (judged_ids is None or case.id in judged_ids):
                 if status is CaseStatus.OK:
-                    jm, jr, judge_cost = await judge_fn(case, out)
+                    hit = jcache.get(case.id, out)
+                    if hit is None:
+                        jm, jr, judge_cost = await judge_fn(case, out)
+                        jcache.put(case.id, out, jm, jr)
+                    else:
+                        jm, jr, judge_cost = hit
                     metrics.update(jm)
                     reasons.update(jr)
                 else:
@@ -192,6 +233,8 @@ async def run_eval(
     flat = await asyncio.gather(*(score(c, r, o) for (c, r), o in zip(pairs, outputs)))
     if not opts.quiet:
         print(file=sys.stderr)
+    if jcache.hits:
+        print(f"judge cache: reused {jcache.hits} verdict(s) for unchanged outputs", file=sys.stderr)
 
     per_case: dict[str, CaseResult] = {}
     for i, case in enumerate(cases):
