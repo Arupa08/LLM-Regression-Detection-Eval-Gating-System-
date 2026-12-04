@@ -66,6 +66,17 @@ def cohen_kappa(a: list[bool], b: list[bool]) -> float | None:
 # ----------------------------------------------------------------------------- labels
 
 
+def cached_outputs(run: RunResult, cache_dir: Path) -> dict[str, str]:
+    """Repeat-0 review text per case from the runner's output cache (same fingerprint as the run)."""
+    d = cache_dir / "outputs" / run.meta.config.fingerprint()
+    out: dict[str, str] = {}
+    for cid in run.per_case:
+        f = d / f"{cid}__r0.json"
+        if f.exists():
+            out[cid] = json.loads(f.read_text(encoding="utf-8")).get("raw_text", "")
+    return out
+
+
 def load_labels(label_dir: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for f in sorted(label_dir.glob("*.jsonl")):
@@ -78,8 +89,13 @@ def load_labels(label_dir: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: int, seed: int = 0) -> list[dict[str, Any]]:
-    """Stratified (by category) sample of judged items for humans to label."""
+def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: int, seed: int = 0,
+               outputs: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Stratified (by category) sample of judged items for humans to label.
+
+    `outputs` maps case id -> the review text that was judged (from the run's output cache);
+    raters need it to score the same thing the judge scored.
+    """
     from evalgate.metrics.llm_judge import render_expected, render_input
 
     rng = np.random.default_rng(seed)
@@ -101,6 +117,7 @@ def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: i
             rows.append({
                 "case_id": cid, "metric": m, "output_sha256": c.output_sha256, "rater": "", "human_score": None,
                 "input": render_input(g) if g else "", "expected": render_expected(g) if g else "",
+                "output": (outputs or {}).get(cid, ""),
                 "judge_reason_hidden": True,  # raters label blind to the judge
             })
     return rows

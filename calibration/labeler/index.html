@@ -1,0 +1,210 @@
+<title>Judge Calibration Desk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a rater's labelling bench, blind to the judge
+   IDEA an engineering datasheet: one case per sheet, evidence left, verdicts right
+   PICTURE the case itself: diff + expected findings beside the model's review, with the score rows
+   COLOUR white ground, black ink, cobalt #1240e0 title strip and selection, pale #eef2ff zones
+   TYPE Space Grotesk 600 + Inter, JetBrains Mono for code
+   LAYOUT laptop: strip with progress cells, then two columns (evidence | review + scores); phone: stacked, scores last */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d12,#e8ebf5);--mute:light-dark(#545b6b,#a3aac0);--line:light-dark(#d9deea,#262c40);--zone:light-dark(#eef2ff,#121831);--cobalt:light-dark(#1240e0,#5b7bff);--on:#ffffff;--hi:light-dark(#c4320a,#ff7a52);--md:light-dark(#b46a00,#ffb547);--lo:light-dark(#5f6b00,#c8d65a);--ok:light-dark(#0f7a3a,#4fd486)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.pad{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.strip{background:var(--cobalt);color:var(--on);padding-block:20px 16px}
+.strip .in{max-width:1240px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+h1{font:600 clamp(28px,4vw,40px)/1.05 "Space Grotesk",sans-serif;letter-spacing:-.02em;margin:0}
+.sub{margin:6px 0 0;opacity:.88;font-size:15px;max-width:60ch}
+.count{font:600 32px/1 "Space Grotesk",sans-serif;white-space:nowrap}
+.count small{font:500 14px Inter,sans-serif;opacity:.85;margin-left:6px}
+.cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(22px,1fr));gap:4px;margin-top:16px}
+.cell{height:22px;border:1px solid rgba(255,255,255,.55);background:transparent;border-radius:3px;cursor:pointer;padding:0}
+.cell.part{background:linear-gradient(90deg,rgba(255,255,255,.7) 50%,transparent 50%)}
+.cell.done{background:rgba(255,255,255,.92)}
+.cell.cur{outline:2px solid #fff;outline-offset:2px}
+main{max-width:1240px;margin:0 auto;padding-block:24px 48px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.bar h2{font:600 22px/1.2 "Space Grotesk",sans-serif;margin:0;letter-spacing:-.01em}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:999px;background:var(--zone);color:var(--mute);margin-left:8px;vertical-align:2px}
+.nav{display:flex;gap:8px}
+button{font:inherit}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer}
+.btn:hover{border-color:var(--cobalt)}
+.btn:focus-visible,.score button:focus-visible,.cell:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.panel h3{font:600 15px/1.3 "Space Grotesk",sans-serif;margin:0;padding:10px 14px;background:var(--zone);border-bottom:1px solid var(--line)}
+.panel .body{padding:12px 14px}
+pre{margin:0;font:13px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-x:auto;white-space:pre}
+.code{max-height:460px;overflow:auto;padding:12px 14px}
+.add{color:var(--ok)}.del{color:var(--hi)}.hunk{color:var(--cobalt)}
+.exp{white-space:pre-wrap;font-size:15px;margin:0}
+.stack{display:grid;gap:16px}
+.find{border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:0 0 12px}
+.find:last-child{margin-bottom:0}
+.find b{display:block;font-weight:600}
+.find .meta{font-size:13px;color:var(--mute)}
+.sev-high{border-color:var(--hi)}.sev-medium{border-color:var(--md)}.sev-low{border-color:var(--lo)}
+.find p{margin:4px 0 0;font-size:15px}
+.none{color:var(--mute);margin:0}
+.q{padding:14px;border-top:1px solid var(--line)}
+.q:first-of-type{border-top:0}
+.q h4{margin:0;font:600 16px/1.3 Inter,sans-serif}
+.q p{margin:4px 0 10px;font-size:14px;color:var(--mute)}
+.score{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.score button{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer;font-variant-numeric:tabular-nums}
+.score button:hover{border-color:var(--cobalt)}
+.score button[aria-pressed=true]{background:var(--cobalt);border-color:var(--cobalt);color:var(--on)}
+.note{font-size:13px;color:var(--mute);margin:12px 0 0}
+.msg{padding:48px 0;color:var(--mute)}
+.saved{font-size:13px;color:var(--ok);min-height:1.5em}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.code{max-height:340px}}
+</style>
+
+<header class="strip pad">
+  <div class="in">
+    <div class="top">
+      <div>
+        <h1>Judge Calibration Desk</h1>
+        <p class="sub">Score each review the way the LLM judge should. You don't see the judge's scores; agreement is computed afterwards.</p>
+      </div>
+      <div class="count" id="count">0 / 0<small>scores</small></div>
+    </div>
+    <div class="cells" id="cells" role="navigation" aria-label="Cases"></div>
+  </div>
+</header>
+
+<main class="pad">
+  <div id="view"><p class="msg">Loading cases…</p></div>
+</main>
+
+<script>
+{
+const RUBRIC = {
+  geval_issue_recall: ["Issue recall", "Fraction of the expected issues the review reports (same defect, roughly the same place; wording can differ). Clean diff: 1 if the review raises no medium/high problem."],
+  geval_precision: ["Precision", "Real problems in the changed code ÷ all findings. Wrong, off-diff or must-not-flag findings are not real. No findings: 1 if the diff is clean, else 0.5."],
+  geval_groundedness: ["Groundedness", "Findings whose claims about the shown code are correct ÷ all findings. Proposing a fix is fine; inventing or misreading code is not. No findings: 1."]
+};
+const STEPS = [0, 0.25, 0.5, 0.75, 1];
+const view = document.getElementById("view"), cells = document.getElementById("cells"), count = document.getElementById("count");
+let items = [], labels = {}, cur = 0, db = null, me = "";
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const key = (it, m) => `${it.case_id}__${m}`;
+
+function diffHtml(text) {
+  return String(text).split("\n").map(l => {
+    const c = l.startsWith("@@") ? "hunk" : l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : "";
+    return c ? `<span class="${c}">${esc(l)}</span>` : esc(l);
+  }).join("\n");
+}
+
+function reviewHtml(raw) {
+  let r = null;
+  try { r = JSON.parse(raw); } catch (e) { r = null; }
+  if (!r || !Array.isArray(r.findings)) return raw ? `<pre>${esc(raw)}</pre>` : `<p class="none">No review text was stored for this case.</p>`;
+  const head = `<p class="note" style="margin:0 0 12px">Verdict: <b>${esc(r.verdict)}</b>. ${esc(r.summary)}</p>`;
+  if (!r.findings.length) return head + `<p class="none">No findings.</p>`;
+  return head + r.findings.map(f => `<div class="find sev-${esc(f.severity)}"><b>${esc(f.title)}</b>
+    <span class="meta">${esc(f.file)}:${esc(f.line)} · ${esc(f.severity)} · ${esc(f.type)}</span>
+    <p>${esc(f.explanation)}</p>${f.suggested_fix ? `<p class="meta">Fix: ${esc(f.suggested_fix)}</p>` : ""}</div>`).join("");
+}
+
+function scored(it) { return it.metrics.filter(m => labels[key(it, m)] != null).length; }
+
+function renderCells() {
+  const total = items.reduce((n, it) => n + it.metrics.length, 0);
+  const done = items.reduce((n, it) => n + scored(it), 0);
+  count.innerHTML = `${done} / ${total}<small>scores</small>`;
+  cells.innerHTML = items.map((it, i) => {
+    const s = scored(it), cls = s === it.metrics.length ? "done" : s ? "part" : "";
+    return `<button class="cell ${cls} ${i === cur ? "cur" : ""}" data-i="${i}" aria-label="Case ${i + 1}, ${s} of ${it.metrics.length} scored"></button>`;
+  }).join("");
+}
+
+function render() {
+  renderCells();
+  if (!items.length) { view.innerHTML = `<p class="msg">No cases loaded yet. Claude adds them to this page's database.</p>`; return; }
+  const it = items[cur];
+  view.innerHTML = `
+    <div class="bar">
+      <h2>Case ${cur + 1} of ${items.length}: ${esc(it.case_id)}<span class="tag">${esc(it.category)}</span></h2>
+      <div class="nav"><button class="btn" id="prev">← Previous</button><button class="btn" id="next">Next unscored →</button></div>
+    </div>
+    <div class="grid">
+      <div class="stack">
+        <section class="panel"><h3>Pull request (input)</h3><div class="code"><pre>${diffHtml(it.input)}</pre></div></section>
+        <section class="panel"><h3>A correct review must find</h3><div class="body"><p class="exp">${esc(it.expected)}</p></div></section>
+      </div>
+      <div class="stack">
+        <section class="panel"><h3>Model's review</h3><div class="body">${reviewHtml(it.output)}</div></section>
+        <section class="panel"><h3>Your scores</h3>
+          ${it.metrics.map(m => `<div class="q"><h4>${esc((RUBRIC[m] || [m])[0])}</h4><p>${esc((RUBRIC[m] || ["", ""])[1])}</p>
+            <div class="score" role="group" aria-label="${esc(m)}">${STEPS.map(v =>
+              `<button data-m="${esc(m)}" data-v="${v}" aria-pressed="${labels[key(it, m)] === v}">${v}</button>`).join("")}</div></div>`).join("")}
+          <div class="q"><div class="saved" id="saved"></div></div>
+        </section>
+      </div>
+    </div>
+    <p class="note">Keys: ← → move between cases. Scores save as you click.</p>`;
+}
+
+async function save(m, v) {
+  const it = items[cur], k = key(it, m), prev = labels[k];
+  labels[k] = v; render();
+  const s = document.getElementById("saved");
+  try {
+    await db.collection("labels").doc(k).set({case_id: it.case_id, metric: m, human_score: v, output_sha256: it.output_sha256, rater: me, at: new Date().toISOString()});
+    if (s) s.textContent = "Saved";
+  } catch (e) {
+    labels[k] = prev; render();
+    const s2 = document.getElementById("saved");
+    if (s2) { s2.style.color = "var(--hi)"; s2.textContent = "Not saved: " + (e && e.code === "not_granted" ? "you can view but not score on this page" : "try again"); }
+  }
+}
+
+function go(i) { cur = Math.max(0, Math.min(items.length - 1, i)); render(); window.scrollTo({top: 0}); }
+function nextUnscored() {
+  for (let k = 1; k <= items.length; k++) { const i = (cur + k) % items.length; if (scored(items[i]) < items[i].metrics.length) return go(i); }
+  go(cur + 1);
+}
+
+document.addEventListener("click", e => {
+  const c = e.target.closest(".cell"); if (c) return go(+c.dataset.i);
+  const b = e.target.closest(".score button"); if (b) return save(b.dataset.m, +b.dataset.v);
+  if (e.target.closest("#prev")) return go(cur - 1);
+  if (e.target.closest("#next")) return nextUnscored();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input,textarea")) return;
+  if (e.key === "ArrowRight") go(cur + 1);
+  if (e.key === "ArrowLeft") go(cur - 1);
+});
+
+async function start() {
+  const C = window.claude;
+  db = C ? await C.use("db") : null;
+  const user = C ? await C.use("user") : null;
+  if (!db) { view.innerHTML = `<p class="msg">Open this page signed in to claude.ai to load and save scores.</p>`; return; }
+  try { me = user ? await user.id() : ""; } catch (e) { me = ""; }
+  const timer = setTimeout(() => { if (!items.length) view.innerHTML = `<p class="msg">Still waiting for the cases. Check your connection and reload.</p>`; }, 10000);
+  db.collection("items").orderBy("order").onSnapshot(snap => {
+    clearTimeout(timer);
+    items = snap.docs.map(d => d.data()).filter(Boolean);
+    if (cur >= items.length) cur = 0;
+    render();
+  }, () => { clearTimeout(timer); view.innerHTML = `<p class="msg">Couldn't load the cases.</p>`; });
+  db.collection("labels").onSnapshot(snap => {
+    labels = {};
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.human_score != null) labels[d.id] = x.human_score; });
+    if (items.length) render(); else renderCells();
+  });
+}
+start();
+}
+</script>
