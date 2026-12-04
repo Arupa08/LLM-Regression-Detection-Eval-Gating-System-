@@ -51,7 +51,7 @@ def comment_body(f: Finding, res: ReviewResult) -> str:
 
 
 def review_body(res: ReviewResult) -> str:
-    lines = [f"### 🤖 Code Review Assistant",
+    lines = ["### 🤖 Code Review Assistant",
              f"<sub>prompt `{res.prompt}` · model `{res.model}` · gated by `eval-gate` before it reaches this assistant</sub>",
              ""]
     if not res.findings:

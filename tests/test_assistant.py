@@ -8,7 +8,7 @@ from pathlib import Path
 from code_review_assistant import MARKER
 from code_review_assistant.github import comment_body, review_body
 from code_review_assistant.harvest import harvest
-from code_review_assistant.review import FileDiff, findings_from, review, split_diff
+from code_review_assistant.review import findings_from, review, split_diff
 from evalgate.config import load_run_config
 from evalgate.models import TargetOutput
 
