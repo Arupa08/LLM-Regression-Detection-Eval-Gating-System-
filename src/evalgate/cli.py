@@ -22,9 +22,11 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, help="LLM regressi
 golden_app = typer.Typer(no_args_is_help=True, help="Golden-set maintenance.")
 calib_app = typer.Typer(no_args_is_help=True, help="Judge calibration against human labels.")
 feedback_app = typer.Typer(no_args_is_help=True, help="Failure-feedback loop into the golden set.")
+policy_app = typer.Typer(no_args_is_help=True, help="Gate-policy helpers (thresholds from real baselines).")
 app.add_typer(golden_app, name="golden")
 app.add_typer(calib_app, name="calibrate")
 app.add_typer(feedback_app, name="feedback")
+app.add_typer(policy_app, name="policy")
 
 
 def _git(*args: str) -> str:
@@ -395,6 +397,36 @@ def feedback_accept(
                f"{res['redactions']} redaction(s))")
     for s_ in res["skipped"]:
         typer.echo(f"  skipped {s_}")
+
+
+# ----------------------------------------------------------------------------- policy
+
+
+@policy_app.command("floors")
+def policy_floors(
+    baseline: Path = typer.Option(Path("baselines") / "gpu-full.json", help="A full, judged baseline run"),
+    margin: float = typer.Option(0.10, help="Floor = baseline mean - max(margin, 2 x noise band)"),
+    metric: list[str] = typer.Option([], help="Restrict to these metrics (default: judge metrics, not report-only)"),
+    policy: Path = typer.Option(paths.CONFIG_DIR / "thresholds.yaml"),
+    write: bool = typer.Option(False, help="Write the floors into thresholds.yaml (otherwise just print)"),
+) -> None:
+    """Suggest (or write) absolute floors for judge metrics from a real baseline."""
+    from evalgate.policy import suggest_floors, write_floors
+
+    run_ = _load_run(baseline)
+    if run_.meta.sampled:
+        typer.secho("warning: baseline is a sampled run; floors from a full run are more reliable", err=True)
+    if not run_.meta.judge.enabled:
+        _fail("baseline has no judge scores; run it with the judge enabled")
+    sugg = suggest_floors(run_, margin, metric or None)
+    if not sugg:
+        _fail("no judge metrics found in the baseline")
+    for name, v in sugg.items():
+        typer.echo(f"  {name:<28} baseline {v['baseline']:.3f} (n={v['n']}, noise {v['noise_band']}) "
+                   f"- margin {v['margin']:.2f} -> floor {v['floor']:.2f}")
+    if write:
+        changed = write_floors(policy, {k: v["floor"] for k, v in sugg.items()}, run_.meta.run_id)
+        typer.echo(f"wrote floors for {len(changed)} metric(s) into {policy}: {', '.join(changed)}")
 
 
 def _load_run(path: Path) -> RunResult:

@@ -139,3 +139,26 @@ def test_format_retry_rate_is_gated(baseline):
         c.format_retries = 1.0
     comp = compare(baseline, cand, POLICY)
     assert {c.name: c.status for c in comp.hard_checks}["format_retry_rate"] is Status.FAIL
+
+
+def test_policy_floors_from_baseline(tmp_path):
+    import shutil
+
+    from evalgate.policy import suggest_floors, write_floors
+
+    b = run(repeats=1)
+    b.aggregate["global"]["geval_issue_recall"] = {"mean": 0.62, "n": 20}
+    b.aggregate["global"]["hallucination"] = {"mean": 0.8, "n": 20}       # report-only: no floor
+    b.aggregate["noise_band"] = {"geval_issue_recall": 0.07}
+    s = suggest_floors(b, 0.10)
+    assert set(s) == {"geval_issue_recall"}
+    assert s["geval_issue_recall"]["floor"] == 0.48  # margin raised to 2 x noise (0.14)
+
+    t = tmp_path / "thresholds.yaml"
+    shutil.copy(ROOT / "config" / "thresholds.yaml", t)
+    assert write_floors(t, {"geval_issue_recall": 0.48}, "run-x") == ["geval_issue_recall"]
+    from evalgate.config import read_yaml
+
+    pol = read_yaml(t)
+    assert pol["metrics"]["geval_issue_recall"] == {"direction": "higher", "max_drop": 0.05, "abs_floor": 0.48}
+    assert "abs_floor" not in pol["slices"]["security"]["det_issue_recall"]  # slices untouched

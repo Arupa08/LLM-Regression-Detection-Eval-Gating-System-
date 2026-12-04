@@ -21,6 +21,7 @@ LABELS = {
     "faithfulness": "Faithfulness",
     "answer_relevancy": "Answer relevancy",
     "hallucination": "Hallucination ↓",
+    "geval_groundedness": "Groundedness (G-Eval)",
     "geval_issue_recall": "Issue recall (G-Eval)",
     "geval_precision": "Precision (G-Eval)",
     "geval_severity": "Severity (G-Eval)",
