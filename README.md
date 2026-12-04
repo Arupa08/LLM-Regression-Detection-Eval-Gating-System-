@@ -81,9 +81,26 @@ docker run --rm --network host -v "$PWD:/work" evalgate run --sample 5
 | `evalgate calibrate sheet / report` | Export a blind human-labelling sheet; judge-vs-human κ / ρ and suggested thresholds |
 | `evalgate feedback collect / accept` | Failures → candidates → scrubbed, deduped golden cases (minor version bump) |
 
+## Code Review Assistant (the gated app)
+
+`src/code_review_assistant/` is the app this harness protects. On every PR, `code-review.yml` reviews the changed code files and posts inline comments. It has **no prompt or model of its own**: it loads `prompts/code_review/` and `config/models.yaml` from the PR's **base branch** and calls them through the same `LLMDirectTarget` the eval scores. A prompt/model swap therefore reaches the assistant only after it passed `eval-gate` and was merged.
+
+```text
+PR changes prompt/model ──► eval-gate (golden set, thresholds) ──► merge ──► assistant uses it on later PRs
+                                         ▲                                           │
+                     golden/cases/feedback.jsonl ◄── triage ◄── feedback-harvest ◄── 👎 on a review comment
+```
+
+| Command | Purpose |
+|---|---|
+| `cra review --diff pr.diff [--repo o/r --pr N --commit SHA]` | Review a diff per file; findings on lines outside the diff go to the summary, not inline |
+| `cra harvest --repo o/r` | 👎-reacted assistant comments → production rows (plus a 👍/👎 helpful rate) |
+
+`feedback-harvest.yml` (weekly or manual) runs `cra harvest` and `evalgate feedback collect --production`, then opens a triage PR with the candidates. A human fills in the labels, and `evalgate feedback accept` appends the cases to the golden set and bumps its version.
+
 ## GitHub setup
 
-1. In branch protection for `main`, require the checks **`eval-gate / gate`** and **`ci / test`**.
+1. **Block merges on regressions**: Settings → Rules → Rulesets → *New branch ruleset* targeting the default branch, with *Require status checks to pass*: **`gate`** and **`test`** (GitHub Actions). Add *Repository admin* as a bypass actor so bot PRs (which don't trigger checks) can still be merged deliberately.
 2. CI runs Ollama on GitHub's CPU runners, so the default CI profile is a fixed **20-case sample with the judge off** (deterministic metrics only). Change it with repository **Variables**:
    - `EVAL_SAMPLE`: number of cases, or `all`.
    - `EVAL_JUDGE`:
@@ -132,5 +149,5 @@ What the numbers say:
 | 6 Golden set → 300 cases | ✅ v1.0.0 (BugsInPy + mutations + templates), reproducible build |
 | 7 Docker + GitHub Actions | ✅ ci + ollama-smoke green on GitHub; full PR gate (7B on CPU, 20-case sample, Groq judge) exercised on real PRs, with merges blocked by a ruleset |
 | 8 Judge calibration | ✅ tooling; needs ~80 human-labelled items |
-| 9 Nightly + feedback loop | ✅ tooling |
-| 10 Code Review Assistant hookup | ✅ `eval-reusable.yml` + `http` target; waiting on the assistant |
+| 9 Nightly + feedback loop | ✅ eval failures + production 👎 (`feedback-harvest.yml`) → candidates → `feedback accept` |
+| 10 Code Review Assistant | ✅ `src/code_review_assistant/` + `code-review.yml`: reviews PRs with the gated prompt/model from the base branch |

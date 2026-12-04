@@ -1,0 +1,56 @@
+name: feedback-harvest
+
+# Feedback loop, production side: assistant review comments that got a 👎 become golden-set
+# candidates (golden/candidates/*-production.jsonl) in a PR. A human then labels each one
+# (fill `expected`, set "triaged": true) and runs `evalgate feedback accept`, which appends it
+# to golden/cases/feedback.jsonl and bumps the golden version.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"   # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t evalgate:harvest .
+      - name: Collect 👎 comments -> candidates
+        id: collect
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p results/assistant golden/candidates
+          RUN="docker run --rm -v $PWD:/work -u $(id -u) -e HOME=/tmp -e GITHUB_TOKEN"
+          $RUN --entrypoint cra evalgate:harvest harvest --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -s results/assistant/production_feedback.jsonl ]; then
+            $RUN evalgate:harvest feedback collect --production results/assistant/production_feedback.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open triage PR
+        if: steps.collect.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          branch="bot/feedback-$(date -u +%Y%m%d-%H%M)"
+          git config user.name "evalgate-bot"
+          git config user.email "evalgate-bot@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add golden/candidates/
+          git commit -m "chore(golden): production feedback candidates for triage"
+          git push -u origin "$branch"
+          body="👎-reacted assistant comments, ready for triage. For each row: fill \`case.expected\`, set \`\"triaged\": true\`, then run \`evalgate feedback accept <file>\` in this branch."
+          if ! gh pr create --base main --head "$branch" --title "chore(golden): triage production feedback" --body "$body"; then
+            url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1"
+            echo "::warning::Actions may not open PRs here. Candidates pushed to ${branch}; open the PR: ${url}"
+            echo "Candidates pushed to \`${branch}\`. [Open the triage PR](${url})" >> "$GITHUB_STEP_SUMMARY"
+          fi

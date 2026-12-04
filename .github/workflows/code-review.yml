@@ -1,0 +1,87 @@
+name: code-review-assistant
+
+# The Code Review Assistant: reviews every PR with the *production* prompt + model, i.e. the
+# copies on the PR's base branch. A prompt/model change in a PR is therefore not used here
+# until it has passed `eval-gate` and been merged. Reviewers react 👍/👎 on its comments;
+# feedback-harvest.yml turns 👎 into golden-set candidates.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: cra-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.head_ref, 'bot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Production config (PR base) + PR diff
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git worktree add .prod "$BASE"
+          mkdir -p results/assistant
+          git diff --no-color "$BASE"..."$HEAD" > results/assistant/pr.diff
+          if git diff --name-only "$BASE"..."$HEAD" | grep -qE '\.(py|js|jsx|mjs|ts|tsx|go|java|kt|rb|rs|php|cs|c|h|cc|cpp|hpp|swift|scala|sh|sql)$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"; echo "No code files changed: nothing to review."
+          fi
+      - name: Cache Ollama models
+        if: steps.diff.outputs.code == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama
+          key: ollama-${{ hashFiles('.prod/config/models.yaml', 'config/judge.yaml') }}
+          restore-keys: ollama-
+      - name: Build image
+        if: steps.diff.outputs.code == 'true'
+        run: docker build -t evalgate:cra .
+      - name: Start Ollama + pull the production model
+        if: steps.diff.outputs.code == 'true'
+        run: scripts/ci_ollama.sh .prod/config/models.yaml
+      - name: Review and post
+        if: steps.diff.outputs.code == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PR_DESC: "${{ github.event.pull_request.title }}\n\n${{ github.event.pull_request.body }}"
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          docker run --rm --network host -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 -e GITHUB_TOKEN -e GROQ_API_KEY -e GEMINI_API_KEY -e ANTHROPIC_API_KEY \
+            --entrypoint cra evalgate:cra review \
+            --diff results/assistant/pr.diff \
+            --models .prod/config/models.yaml --prompts .prod/prompts \
+            --schema .prod/golden/schemas/review_output.schema.json \
+            --pr-description "$PR_DESC" --max-files 6 \
+            --repo "$GITHUB_REPOSITORY" --pr "$PR" --commit "$HEAD" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Make model cache readable for actions/cache
+        if: always() && steps.diff.outputs.code == 'true'
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.ollama || true
+      - name: Upload review
+        if: always() && steps.diff.outputs.code == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-review-pr${{ github.event.pull_request.number }}
+          path: results/assistant/
+          retention-days: 30
