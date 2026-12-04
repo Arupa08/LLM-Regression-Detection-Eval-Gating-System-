@@ -9,7 +9,7 @@ name: eval-gate
 #                     off    = deterministic metrics only (fast on CPU runners)
 #                     config = config/judge.yaml via Ollama on the runner (slow on CPU)
 #                     groq   = free hosted judge; needs the GROQ_API_KEY secret
-#   EVAL_JUDGE_MODEL  judge model when EVAL_JUDGE=groq                      (default llama-3.3-70b-versatile)
+#   EVAL_JUDGE_MODEL  judge model when EVAL_JUDGE=groq                      (default openai/gpt-oss-120b; 5 judged cases)
 
 on:
   pull_request:
@@ -26,7 +26,7 @@ concurrency:
 env:
   EVAL_SAMPLE: ${{ vars.EVAL_SAMPLE || '20' }}
   EVAL_JUDGE: ${{ vars.EVAL_JUDGE || 'off' }}
-  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'llama-3.3-70b-versatile' }}
+  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'openai/gpt-oss-120b' }}
 
 jobs:
   changes:

@@ -148,6 +148,7 @@ class LLMDirectTarget:
                          *self._repair_turns(repair)],
             "response_format": json_schema_format("code_review", self.schema()),
             **kw,
+            **({"extra_body": dict(config.extra_body)} if config.extra_body else {}),
         }
 
     async def _run_openai_compat(self, case: GoldenCase, config: RunConfig, repeat: int,

@@ -24,7 +24,7 @@ concurrency:
 env:
   EVAL_SAMPLE: ${{ vars.EVAL_SAMPLE || '20' }}
   EVAL_JUDGE: ${{ vars.EVAL_JUDGE || 'off' }}
-  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'llama-3.3-70b-versatile' }}
+  EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL || 'openai/gpt-oss-120b' }}
 
 jobs:
   baseline:

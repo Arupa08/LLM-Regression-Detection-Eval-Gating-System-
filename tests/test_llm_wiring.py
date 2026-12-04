@@ -234,3 +234,28 @@ def test_schema_cleanup_keeps_properties_named_like_keywords():
     item = cleaned["properties"]["findings"]["items"]
     assert set(item["required"]) <= set(item["properties"])  # every required field is defined
     assert "title" in item["properties"] and "title" not in cleaned and "$comment" not in cleaned
+
+
+def test_rate_limited_judge_waits_and_retries(monkeypatch):
+    """A 429 from a hosted judge waits for the server hint instead of failing the metric."""
+    import httpx2
+    import openai
+
+    import evalgate.llm.openai_judge as oj
+
+    calls, slept = [], []
+
+    async def fake_create(**kw):
+        calls.append(kw)
+        if len(calls) < 3:
+            req = httpx2.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+            resp = httpx2.Response(429, request=req, headers={"retry-after": "1.5"})
+            raise openai.RateLimitError("Rate limit reached ... Please try again in 1.5s", response=resp, body=None)
+        return "ok"
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr(oj.asyncio, "sleep", fake_sleep)
+    assert asyncio.run(oj._acall("groq", fake_create, model="m")) == "ok"
+    assert len(calls) == 3 and slept == [2.0, 2.0]

@@ -69,6 +69,8 @@ def run(
     judge_provider: Optional[str] = typer.Option(None, help="Override judge provider"),
     judge_model: Optional[str] = typer.Option(None, help="Override judge model"),
     judge_config: Optional[Path] = typer.Option(None, help="Judge config (default: <config-dir>/judge.yaml)"),
+    judge_sample: Optional[int] = typer.Option(None, help="Judge only a fixed stratified subset of N cases"),
+    judge_reasoning: Optional[str] = typer.Option(None, help="reasoning_effort for judges that support it (e.g. gpt-oss: low)"),
     judge_metric: list[str] = typer.Option([], help="Only these judge metrics (repeatable); default: judge.yaml list"),
     max_error_rate: float = typer.Option(0.03, help="Exit 2 if more than this share of cases errored (e.g. no API key / server down)"),
     inject: list[str] = typer.Option([], help="Stub regression injection, e.g. recall_drop:0.3 (repeatable)"),
@@ -98,6 +100,10 @@ def run(
         judge_cfg.provider = judge_provider
     if judge_model:
         judge_cfg.model = judge_model
+    if judge_sample:
+        judge_cfg.judge_sample = judge_sample
+    if judge_reasoning:
+        judge_cfg.extra_body = {**judge_cfg.extra_body, "reasoning_effort": judge_reasoning}
     if judge_metric:
         judge_cfg.metrics = list(judge_metric)
     pricing = Pricing.load(config_dir / "pricing.yaml")
@@ -248,6 +254,8 @@ def check_baseline(
     judge_config: Optional[Path] = typer.Option(None),
     judge_provider: Optional[str] = typer.Option(None),
     judge_model: Optional[str] = typer.Option(None),
+    judge_sample: Optional[int] = typer.Option(None),
+    judge_reasoning: Optional[str] = typer.Option(None),
 ) -> None:
     """Exit 0 if the baseline is comparable with the current golden set + judge, 3 if a dual run is needed."""
     if not baseline.exists():
@@ -261,6 +269,9 @@ def check_baseline(
     jc = load_judge_config(judge_config or config_dir / "judge.yaml", enabled=judge)
     jc.provider = judge_provider or jc.provider
     jc.model = judge_model or jc.model
+    jc.judge_sample = judge_sample or jc.judge_sample
+    if judge_reasoning:
+        jc.extra_body = {**jc.extra_body, "reasoning_effort": judge_reasoning}
     if jc.enabled:
         from evalgate.metrics.geval_rubrics import RUBRIC_VERSION
 

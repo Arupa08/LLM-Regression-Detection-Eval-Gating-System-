@@ -5,7 +5,8 @@ set -euo pipefail
 
 EVAL_SAMPLE=${EVAL_SAMPLE:-20}
 EVAL_JUDGE=${EVAL_JUDGE:-off}
-EVAL_JUDGE_MODEL=${EVAL_JUDGE_MODEL:-llama-3.3-70b-versatile}
+EVAL_JUDGE_MODEL=${EVAL_JUDGE_MODEL:-openai/gpt-oss-120b}
+EVAL_JUDGE_SAMPLE=${EVAL_JUDGE_SAMPLE:-5}   # judged subset: Groq free tier is ~8k tokens/min
 
 extra_args=""
 promote_args=""
@@ -18,7 +19,7 @@ judge_cfg=""
 case "$EVAL_JUDGE" in
   off)    judge_args="--no-judge" ;;
   config) judge_args="--judge"; judge_cfg="config/judge.yaml" ;;
-  groq)   judge_args="--judge --judge-provider groq --judge-model $EVAL_JUDGE_MODEL" ;;
+  groq)   judge_args="--judge --judge-provider groq --judge-model $EVAL_JUDGE_MODEL --judge-sample $EVAL_JUDGE_SAMPLE --judge-reasoning low" ;;
   *) echo "::error::EVAL_JUDGE must be off | config | groq (got '$EVAL_JUDGE')"; exit 1 ;;
 esac
 

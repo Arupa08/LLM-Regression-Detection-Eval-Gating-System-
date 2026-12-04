@@ -43,7 +43,7 @@ class Verdict(str, Enum):
 
 # Any difference in these between two runs makes their judge scores incomparable.
 JUDGE_IDENTITY_FIELDS = ("provider", "model", "judge_version", "rubric_version", "effort_simple", "effort_rubric",
-                         "temperature", "seed")
+                         "temperature", "seed", "extra_body", "judge_sample")
 
 EXIT_CODES = {Verdict.PASS: 0, Verdict.WARN: 0, Verdict.FAIL: 1, Verdict.INCONCLUSIVE: 2}
 

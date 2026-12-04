@@ -57,7 +57,7 @@ Set `provider` / `app_model` in `config/models.yaml` (and `provider` / `model` i
 | provider | example model | key env var |
 |---|---|---|
 | `ollama` | `qwen2.5-coder:7b` | none |
-| `groq` | `llama-3.3-70b-versatile` | `GROQ_API_KEY` (free tier) |
+| `groq` | `openai/gpt-oss-120b` | `GROQ_API_KEY` (free tier; ~8k tokens/min) |
 | `gemini` | `gemini-2.5-flash` | `GEMINI_API_KEY` (free tier) |
 | `anthropic` | `claude-opus-5-5` | `ANTHROPIC_API_KEY` |
 | `openai_compat` | anything (vLLM, LM Studio…) | `OPENAI_API_KEY` + `base_url` |

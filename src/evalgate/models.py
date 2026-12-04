@@ -103,6 +103,7 @@ class ProviderSettings(BaseModel):
     api_key_env: str | None = None       # env var holding the key; never the key itself
     temperature: float | None = 0.0      # ignored for anthropic (current Claude models reject it)
     seed: int | None = 42                # ignored for anthropic
+    extra_body: dict[str, Any] = Field(default_factory=dict)  # provider-specific params, e.g. {reasoning_effort: low}
 
 
 class RunConfig(ProviderSettings):
@@ -128,6 +129,7 @@ class JudgeConfig(ProviderSettings):
     model: str = "qwen2.5:7b"
     judge_version: str = "j1"
     rubric_version: str = ""  # filled from metrics.geval_rubrics.RUBRIC_VERSION at run time
+    judge_sample: int | None = None  # judge only a fixed stratified subset of N cases (rate-limited judges)
     effort_simple: str = "low"
     effort_rubric: str = "medium"
     metrics: list[str] = Field(default_factory=list)

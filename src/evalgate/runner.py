@@ -154,7 +154,13 @@ async def run_eval(
     pairs = [(c, r) for c in cases for r in range(opts.repeats)]
     outputs = await asyncio.gather(*(get_output(c, r) for c, r in pairs))
 
-    # Pass 2: deterministic checks + LLM judge.
+    # Pass 2: deterministic checks + LLM judge (optionally on a fixed stratified subset, so a
+    # rate-limited judge scores the SAME cases in the baseline and in every PR run).
+    judged_ids: set[str] | None = None
+    if judge.enabled and judge.judge_sample:
+        from evalgate.golden.loader import select_cases
+
+        judged_ids = {c.id for c in select_cases(cases, sample=judge.judge_sample, seed=1)}
     progress["n"] = 0
     judge_sem = asyncio.Semaphore(opts.judge_concurrency or opts.concurrency)
 
@@ -162,7 +168,7 @@ async def run_eval(
         async with judge_sem:
             status, metrics, reasons = deterministic.compute(case, out, opts.schema_path)
             judge_cost = 0.0
-            if judge.enabled and judge_fn is not None:
+            if judge.enabled and judge_fn is not None and (judged_ids is None or case.id in judged_ids):
                 if status is CaseStatus.OK:
                     jm, jr, judge_cost = await judge_fn(case, out)
                     metrics.update(jm)

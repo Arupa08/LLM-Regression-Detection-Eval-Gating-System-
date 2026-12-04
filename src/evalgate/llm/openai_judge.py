@@ -8,8 +8,11 @@ and a fixed seed make local judging close to deterministic, which shrinks the no
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import threading
+import time
 from typing import Any
 
 from deepeval.models import DeepEvalBaseLLM
@@ -20,6 +23,57 @@ from evalgate.llm.providers import json_schema_format, openai_async_client, open
 from evalgate.models import ProviderSettings
 
 JUDGE_MAX_TOKENS = 4096
+
+# Rate-limited hosted judges (Groq free tier: ~8k tokens/min). One request in flight per
+# provider, and 429s wait for the server's retry hint instead of failing the metric.
+SERIAL_PROVIDERS = {"groq", "gemini"}
+MAX_RATE_LIMIT_RETRIES = 12
+_async_gates: dict[str, asyncio.Semaphore] = {}  # key: provider + event loop
+_sync_gates: dict[str, threading.Semaphore] = {}
+
+
+def _retry_after(err: Exception) -> float:
+    resp = getattr(err, "response", None)
+    hdr = resp.headers.get("retry-after") if resp is not None else None
+    if hdr:
+        try:
+            return min(60.0, float(hdr) + 0.5)
+        except ValueError:
+            pass
+    m = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", str(err))
+    if m:
+        return min(60.0, int(m.group(1) or 0) * 60 + float(m.group(2)) + 0.5)
+    return 10.0
+
+
+async def _acall(provider: str, fn, **req):
+    import openai
+
+    key = f"{provider}:{id(asyncio.get_running_loop())}"  # semaphores are bound to one event loop
+    gate = _async_gates.setdefault(key, asyncio.Semaphore(1 if provider in SERIAL_PROVIDERS else 64))
+    for attempt in range(MAX_RATE_LIMIT_RETRIES):
+        async with gate:
+            try:
+                return await fn(**req)
+            except openai.RateLimitError as e:
+                if attempt == MAX_RATE_LIMIT_RETRIES - 1:
+                    raise
+                wait = _retry_after(e)
+            await asyncio.sleep(wait)  # sleep holding the gate so other calls don't burst the window
+
+
+def _call(provider: str, fn, **req):
+    import openai
+
+    gate = _sync_gates.setdefault(provider, threading.Semaphore(1 if provider in SERIAL_PROVIDERS else 64))
+    for attempt in range(MAX_RATE_LIMIT_RETRIES):
+        with gate:
+            try:
+                return fn(**req)
+            except openai.RateLimitError as e:
+                if attempt == MAX_RATE_LIMIT_RETRIES - 1:
+                    raise
+                time.sleep(_retry_after(e))
 
 
 def _strip(text: str) -> str:
@@ -65,6 +119,8 @@ class OpenAICompatJudge(DeepEvalBaseLLM):
             "messages": [{"role": "user", "content": prompt}],
             **sampling_kwargs(self.settings),
         }
+        if self.settings.extra_body:
+            req["extra_body"] = dict(self.settings.extra_body)
         if schema is not None:
             if json_mode:
                 req["response_format"] = {"type": "json_object"}
@@ -115,14 +171,21 @@ class OpenAICompatJudge(DeepEvalBaseLLM):
 
             res = chat(self.model_id, [{"role": "user", "content": prompt}], **self._native_kwargs(schema))
             return self._native_finish(res, schema)
+        import openai
+
         client = openai_sync_client(self.settings)
-        text = self._account(client.chat.completions.create(**self._req(prompt, schema)))
+        try:
+            text = self._account(_call(self.settings.provider, client.chat.completions.create, **self._req(prompt, schema)))
+        except openai.BadRequestError:
+            if schema is None:
+                raise
+            text = self._account(_call(self.settings.provider, client.chat.completions.create, **self._req(prompt, schema, json_mode=True)))
         if schema is None:
             return text
         try:
             return self._parse(text, schema)
         except ValidationError:
-            text = self._account(client.chat.completions.create(**self._req(prompt, schema, json_mode=True)))
+            text = self._account(_call(self.settings.provider, client.chat.completions.create, **self._req(prompt, schema, json_mode=True)))
             return self._parse(text, schema)
 
     async def a_generate(self, prompt: str, schema: type[BaseModel] | None = None, **_: Any) -> Any:
@@ -131,12 +194,19 @@ class OpenAICompatJudge(DeepEvalBaseLLM):
 
             res = await achat(self.model_id, [{"role": "user", "content": prompt}], **self._native_kwargs(schema))
             return self._native_finish(res, schema)
+        import openai
+
         client = openai_async_client(self.settings)
-        text = self._account(await client.chat.completions.create(**self._req(prompt, schema)))
+        try:
+            text = self._account(await _acall(self.settings.provider, client.chat.completions.create, **self._req(prompt, schema)))
+        except openai.BadRequestError:
+            if schema is None:
+                raise
+            text = self._account(await _acall(self.settings.provider, client.chat.completions.create, **self._req(prompt, schema, json_mode=True)))
         if schema is None:
             return text
         try:
             return self._parse(text, schema)
         except ValidationError:
-            text = self._account(await client.chat.completions.create(**self._req(prompt, schema, json_mode=True)))
+            text = self._account(await _acall(self.settings.provider, client.chat.completions.create, **self._req(prompt, schema, json_mode=True)))
             return self._parse(text, schema)
