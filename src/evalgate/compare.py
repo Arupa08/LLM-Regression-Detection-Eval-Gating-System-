@@ -342,7 +342,6 @@ def compare(baseline: RunResult, candidate: RunResult, policy: dict[str, Any], l
         notes = []
         if "max_rise_pct" in rule and change > rule["max_rise_pct"] + 1e-9:
             status = Status.WARN if rule.get("severity") == "warn" else Status.FAIL
-            notes.append(f"+{change:.1f}%")
         if "abs_ceiling" in rule and c > rule["abs_ceiling"]:
             status = Status.FAIL
             notes.append(f"above {rule['abs_ceiling']}")
