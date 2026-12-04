@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from evalgate.golden.loader import build_manifest, lint_cases, read_cases
-from evalgate.models import CaseStatus, GoldenCase, RunResult
+from evalgate.models import GoldenCase, RunResult
 
 SECRET_PATTERNS = [
     (re.compile(r"sk_(?:live|test)_[A-Za-z0-9]{10,}"), "sk_live_REDACTED"),

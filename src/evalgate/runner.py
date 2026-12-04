@@ -59,29 +59,43 @@ class JudgeCache:
     """
 
     def __init__(self, root: Path | None, judge: JudgeConfig):
-        fp = hashlib.sha256(json.dumps(judge.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()[:16]
+        from importlib.metadata import version
+
+        from evalgate.metrics.geval_rubrics import RUBRICS
+
+        identity = {
+            "judge": judge.model_dump(mode="json"),
+            # rubric wording and deepeval's own prompt templates change verdicts even when
+            # nobody bumps rubric_version, so they are part of the key
+            "rubrics": {k: [r.name, list(r.steps), [str(x) for x in r.params], list(r.only_categories)]
+                        for k, r in sorted(RUBRICS.items())},
+            "deepeval": version("deepeval"),
+        }
+        fp = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:16]
         self.dir = root / "judge" / fp if root else None
         self.hits = 0
 
-    def _path(self, case_id: str, out: TargetOutput) -> Path:
+    def _path(self, case: GoldenCase, out: TargetOutput) -> Path:
         assert self.dir is not None
-        return self.dir / f"{case_id}__{hashlib.sha256(out.raw_text.encode()).hexdigest()[:16]}.json"
+        # the case content (diff + expected labels) is in the key: relabelling a case invalidates its verdicts
+        key = json.dumps(case.model_dump(mode="json"), sort_keys=True) + "\x00" + out.raw_text
+        return self.dir / f"{case.id}__{hashlib.sha256(key.encode()).hexdigest()[:16]}.json"
 
-    def get(self, case_id: str, out: TargetOutput):
+    def get(self, case: GoldenCase, out: TargetOutput):
         if self.dir is None:
             return None
-        p = self._path(case_id, out)
+        p = self._path(case, out)
         if not p.exists():
             return None
         d = json.loads(p.read_text(encoding="utf-8"))
         self.hits += 1
         return d["scores"], d["reasons"], 0.0
 
-    def put(self, case_id: str, out: TargetOutput, scores: dict, reasons: dict) -> None:
+    def put(self, case: GoldenCase, out: TargetOutput, scores: dict, reasons: dict) -> None:
         if self.dir is None or any(v is None for v in scores.values()):
             return
         self.dir.mkdir(parents=True, exist_ok=True)
-        self._path(case_id, out).write_text(json.dumps({"scores": scores, "reasons": reasons}), encoding="utf-8")
+        self._path(case, out).write_text(json.dumps({"scores": scores, "reasons": reasons}), encoding="utf-8")
 
 
 class OutputCache:
@@ -206,10 +220,10 @@ async def run_eval(
             judge_cost = 0.0
             if judge.enabled and judge_fn is not None and (judged_ids is None or case.id in judged_ids):
                 if status is CaseStatus.OK:
-                    hit = jcache.get(case.id, out)
+                    hit = jcache.get(case, out)
                     if hit is None:
                         jm, jr, judge_cost = await judge_fn(case, out)
-                        jcache.put(case.id, out, jm, jr)
+                        jcache.put(case, out, jm, jr)
                     else:
                         jm, jr, judge_cost = hit
                     metrics.update(jm)

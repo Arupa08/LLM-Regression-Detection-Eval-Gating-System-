@@ -44,6 +44,31 @@ def test_unchanged_outputs_reuse_judge_verdicts(tmp_path):
     assert len(calls) == 2 * n
 
 
+def test_relabelled_case_is_rejudged(tmp_path, monkeypatch):
+    calls = []
+
+    async def judge_fn(case, out):
+        calls.append(case.id)
+        return {"geval_precision": 1.0}, {}, 0.0
+
+    judge = JudgeConfig(enabled=True, provider="groq", model="j", metrics=["geval_precision"])
+    _run(tmp_path, judge_fn, judge)
+    n = len(calls)
+    # same case id and same output, but the golden labels changed: the old verdict must not be reused
+    from evalgate.golden import loader
+
+    real = loader.load_golden
+
+    def relabelled(path):
+        g = real(path)
+        g.cases[0].expected.must_not_flag = ["something new"]
+        return g
+
+    monkeypatch.setattr(__import__(__name__), "load_golden", relabelled)
+    _run(tmp_path, judge_fn, judge)
+    assert len(calls) == n + 1
+
+
 def test_judge_errors_are_not_cached(tmp_path):
     calls = []
 
@@ -75,10 +100,13 @@ def test_daily_quota_fails_fast(monkeypatch):
 
     async def create(**_):
         calls.append(1)
-        raise _rate_limit("Rate limit reached for model on tokens per day (TPD): Limit 200000. Please try again in 1m10s.")
+        raise _rate_limit("Rate limit reached for model `m` in organization `org_01abc` service tier `on_demand` "
+                          "on tokens per day (TPD): Limit 200000, Used 199856, Requested 307. Please try again in 1m10s.")
 
-    with pytest.raises(openai_judge.JudgeQuotaExhausted, match="daily quota"):
+    with pytest.raises(openai_judge.JudgeQuotaExhausted, match="daily tokens quota") as exc:
         asyncio.run(openai_judge._acall("groq", create))
+    assert "org_" not in str(exc.value)  # this text is posted in a public PR comment
+    assert "limit 200000/day" in str(exc.value) and "1m10s" in str(exc.value)
     assert calls == [1] and sleeps == []  # no minute-long retry loop
     with pytest.raises(openai_judge.JudgeQuotaExhausted):
         asyncio.run(openai_judge._acall("groq", create))

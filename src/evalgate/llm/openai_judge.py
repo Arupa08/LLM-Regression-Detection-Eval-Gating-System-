@@ -41,9 +41,18 @@ class JudgeQuotaExhausted(RuntimeError):
 
 
 def _check_daily(provider: str, err: Exception) -> None:
-    if _DAILY.search(str(err)):
-        _exhausted[provider] = (f"{provider} daily quota exhausted ({str(err)[:160]}). Re-run later, "
-                                f"or set the EVAL_JUDGE repo variable to off.")
+    msg = str(err)
+    if _DAILY.search(msg):
+        # quote only the limit and the wait; the raw error also names the account/organization,
+        # and this text ends up in a public PR comment
+        kind = "requests" if re.search(r"requests per day|\(RPD\)", msg, re.I) else "tokens"
+        limit = re.search(r"Limit (\d+)", msg)
+        wait = re.search(r"try again in ([\dhms.]+)", msg)
+        _exhausted[provider] = (f"{provider} daily {kind} quota exhausted"
+                                + (f" (limit {limit.group(1)}/day" if limit else "")
+                                + (f", next capacity in {wait.group(1)}" if wait else "")
+                                + (")" if limit else "")
+                                + ". Re-run later, or set the EVAL_JUDGE repo variable to off.")
         raise JudgeQuotaExhausted(_exhausted[provider]) from err
 
 
@@ -76,8 +85,8 @@ async def _acall(provider: str, fn, **req):
                 _check_daily(provider, e)
                 if attempt == MAX_RATE_LIMIT_RETRIES - 1:
                     raise
-                wait = _retry_after(e)
-            await asyncio.sleep(wait)
+                # wait while holding the gate, so queued calls don't all retry into the same window
+                await asyncio.sleep(_retry_after(e))
 
 
 def _call(provider: str, fn, **req):
