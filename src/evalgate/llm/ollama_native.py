@@ -15,7 +15,8 @@ from typing import Any
 
 import httpx2
 
-TIMEOUT_S = 900.0
+# A CPU-only Ollama can need many minutes for one long prompt; override with OLLAMA_TIMEOUT_S.
+TIMEOUT_S = float(os.environ.get("OLLAMA_TIMEOUT_S", "900"))
 
 
 def native_root(base_url: str | None = None) -> str:

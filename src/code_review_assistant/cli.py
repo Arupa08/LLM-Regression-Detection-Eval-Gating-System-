@@ -30,6 +30,7 @@ def review_cmd(
     repo: Optional[str] = typer.Option(None, help="owner/name: post the review to this repo"),
     pr: Optional[int] = typer.Option(None, help="PR number to post to"),
     commit: Optional[str] = typer.Option(None, help="Head commit SHA the review is anchored to"),
+    concurrency: Optional[int] = typer.Option(None, help="Parallel model calls (default: 1 for ollama, else provider default)"),
 ) -> None:
     """Review a diff with the gated prompt/model; with --repo/--pr/--commit, post it as a PR review."""
     from code_review_assistant.review import review, split_diff
@@ -42,7 +43,7 @@ def review_cmd(
     config = load_run_config(models, prompts)
     target = LLMDirectTarget(prompts_dir=prompts, schema_path=schema)
     res = asyncio.run(review(files, config, target, pr_description=pr_description,
-                             concurrency=default_concurrency(config.provider)))
+                             concurrency=concurrency or (1 if config.provider == "ollama" else default_concurrency(config.provider))))
     res.skipped = skipped
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(asdict(res), indent=1, default=str), encoding="utf-8")

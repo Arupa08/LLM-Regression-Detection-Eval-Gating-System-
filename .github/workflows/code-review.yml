@@ -24,7 +24,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       !startsWith(github.head_ref, 'bot/')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,7 +68,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           docker run --rm --network host -v "$PWD:/work" -u "$(id -u)" -e HOME=/tmp \
-            -e OLLAMA_BASE_URL=http://localhost:11434/v1 -e GITHUB_TOKEN -e GROQ_API_KEY -e GEMINI_API_KEY -e ANTHROPIC_API_KEY \
+            -e OLLAMA_BASE_URL=http://localhost:11434/v1 -e OLLAMA_TIMEOUT_S=1800 -e GITHUB_TOKEN -e GROQ_API_KEY -e GEMINI_API_KEY -e ANTHROPIC_API_KEY \
             --entrypoint cra evalgate:cra review \
             --diff results/assistant/pr.diff \
             --models .prod/config/models.yaml --prompts .prod/prompts \
