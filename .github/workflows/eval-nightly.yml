@@ -30,6 +30,12 @@ jobs:
         if: steps.has.outputs.yes == 'true'
         id: profile
         run: scripts/ci_profile.sh
+      - name: Cache judge verdicts (unchanged outputs are not re-judged)
+        uses: actions/cache@v4
+        with:
+          path: .cache/judge
+          key: judge-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: judge-
       - name: Cache Ollama models
         if: steps.has.outputs.yes == 'true'
         uses: actions/cache@v4
@@ -60,7 +66,7 @@ jobs:
           $EG compare --baseline baselines/main.json --candidate results/nightly.json \
             --out results/compare.json --report results/report.md
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
-          cat results/report.md >> "$GITHUB_STEP_SUMMARY"
+          cat results/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "compare produced no report (see log)" >> "$GITHUB_STEP_SUMMARY"
       - name: Make model cache readable for actions/cache
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" ~/.ollama 2>/dev/null || true
