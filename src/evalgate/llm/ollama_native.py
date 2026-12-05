@@ -10,12 +10,23 @@ schema-valid by construction.
 from __future__ import annotations
 
 import os
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
 import httpx2
 
-TIMEOUT_S = 900.0
+DEFAULT_TIMEOUT_S = 900.0
+
+
+def timeout_s() -> float:
+    """Per-call timeout. A CPU-only Ollama can need many minutes for one long prompt: override with OLLAMA_TIMEOUT_S."""
+    raw = os.environ.get("OLLAMA_TIMEOUT_S", "")
+    try:
+        return float(raw) if raw else DEFAULT_TIMEOUT_S
+    except ValueError:
+        warnings.warn(f"OLLAMA_TIMEOUT_S={raw!r} is not a number of seconds; using {DEFAULT_TIMEOUT_S:.0f}", stacklevel=2)
+        return DEFAULT_TIMEOUT_S
 
 
 def native_root(base_url: str | None = None) -> str:
@@ -60,7 +71,7 @@ def _result(data: dict[str, Any], model: str) -> ChatResult:
 async def achat(model: str, messages: list[dict[str, str]], *, schema: dict[str, Any] | None = None,
                 temperature: float | None = 0.0, seed: int | None = None, max_tokens: int | None = None,
                 base_url: str | None = None) -> ChatResult:
-    async with httpx2.AsyncClient(timeout=TIMEOUT_S) as client:
+    async with httpx2.AsyncClient(timeout=timeout_s()) as client:
         resp = await client.post(f"{native_root(base_url)}/api/chat",
                                  json=_payload(model, messages, schema, temperature, seed, max_tokens))
         resp.raise_for_status()
@@ -70,7 +81,7 @@ async def achat(model: str, messages: list[dict[str, str]], *, schema: dict[str,
 def chat(model: str, messages: list[dict[str, str]], *, schema: dict[str, Any] | None = None,
          temperature: float | None = 0.0, seed: int | None = None, max_tokens: int | None = None,
          base_url: str | None = None) -> ChatResult:
-    with httpx2.Client(timeout=TIMEOUT_S) as client:
+    with httpx2.Client(timeout=timeout_s()) as client:
         resp = client.post(f"{native_root(base_url)}/api/chat",
                            json=_payload(model, messages, schema, temperature, seed, max_tokens))
         resp.raise_for_status()

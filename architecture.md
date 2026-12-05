@@ -372,7 +372,11 @@ The **dual-run mode** (`evalgate run --config base --config candidate`) is also 
 - Runs the calibration-agreement check when new human labels are present.
 - Optionally uses the **Message Batches API** (50% cheaper, asynchronous) since nobody is waiting for the result.
 
-### 5.5 Integration with the Code Review Assistant (later)
+### 5.5 Integration with the Code Review Assistant
+
+**Implemented (in-repo):** `src/code_review_assistant/` + `.github/workflows/code-review.yml`. The assistant reviews each PR's changed code files and posts inline comments. It loads the prompt and model config from the PR's **base branch** ("production") and calls them through the same `LLMDirectTarget` the harness scores. So the code path that is evaluated is the code path that ships, and a prompt/model change only reaches the assistant after `eval-gate` passed and the PR merged. Reviewers react 👍/👎 on its comments. `feedback-harvest.yml` turns 👎 comments into `golden/candidates/*-production.jsonl` for human triage (see §8), and reports the 👍/👎 helpful rate.
+
+The design below is for moving the assistant to its own repo later:
 
 ```mermaid
 flowchart LR
@@ -588,7 +592,7 @@ Controls:
 | **7. CI** | Dockerfile, GHCR publish, `eval-pr.yml`, `eval-baseline.yml`, sticky comment, required check | Demo PR blocked by an intentionally worse prompt |
 | **8. Calibration** | 80-case human labels, `calibrate` report, tuned thresholds | κ ≥ 0.6 documented |
 | **9. Nightly + feedback loop** | Noise band, drift tracking, `promote` | First failure-derived cases merged (v1.1.0) |
-| **10. Code Review Assistant hookup** | `eval-reusable.yml`, CRA repo workflow, `http` target | CRA prompt and model swaps gated |
+| **10. Code Review Assistant hookup** | `src/code_review_assistant/`, `code-review.yml`, `feedback-harvest.yml`; `eval-reusable.yml` + `http` target for a separate repo | CRA prompt and model swaps gated; 👎 feedback flows into the golden set |
 
 ---
 
