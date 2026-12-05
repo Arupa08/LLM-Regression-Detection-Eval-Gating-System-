@@ -92,6 +92,8 @@ docker run --rm --network host -v "$PWD:/work" evalgate run --sample 5
      - `groq`: a free hosted judge; add the `GROQ_API_KEY` secret.
 
    The full judged 300-case run is meant for your GPU (`evalgate run --repeats 3`).
+
+   **Judge budget.** Groq's free tier caps each model per day (gpt-oss-120b: 200k tokens). Judge verdicts are cached by (judge config, case, exact output text) in `.cache/judge`, and CI keeps that cache between runs, so a PR only pays for cases whose output actually changed. If the daily quota runs out anyway, the judge fails fast and the gate reports **INCONCLUSIVE** with the reason, instead of retrying until the job times out.
 3. Optional: enable *Allow auto-merge* and add the secret `BASELINE_BOT_TOKEN` (a fine-grained PAT with contents + pull-requests write), so baseline-refresh PRs can merge themselves.
 4. PR labels:
    - `eval:full`: 3 repeats.

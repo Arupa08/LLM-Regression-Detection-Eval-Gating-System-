@@ -111,7 +111,7 @@ def sec_eval(r):
         "+from flask import request", "+", f"+def evaluate_{p}():",
         f"+    {p} = request.args.get('{p}', '0')", f"+    return str(eval({p}))"],
         f"eval({p})", "security", "high",
-        f"Code injection: `eval` on request input executes arbitrary Python; use ast.literal_eval or a parser.",
+        "Code injection: `eval` on request input executes arbitrary Python; use ast.literal_eval or a parser.",
         f"Add {p} evaluation endpoint", tags=("code-injection",))
 
 

@@ -52,7 +52,8 @@ slices:
 
 performance:
   # Relative only: absolute latency measures the runner's hardware (CPU CI ~135s p95), not the change.
-  latency_p95_ms:     {max_rise_pct: 20}
+  # Warn, don't block: shared CI runners swing latency by +/-40% with no code change (seen on PR #1).
+  latency_p95_ms:     {max_rise_pct: 20, severity: warn}
   cost_per_case_usd:  {max_rise_pct: 15, override_label: "eval:skip-cost-gate"}
   output_tokens_mean: {max_rise_pct: 25, severity: warn}
 

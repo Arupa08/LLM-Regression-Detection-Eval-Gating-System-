@@ -271,7 +271,7 @@ Each G-Eval rubric is defined in code with explicit `evaluation_steps`, not just
 | JSON schema validity | `jsonschema.validate` against the output schema | **Hard**: any new failure = FAIL |
 | Line-reference validity | Every `finding.file:line` exists in the diff hunks | Rate; feeds hallucination |
 | Refusal rate | `stop_reason == "refusal"` | Hard cap |
-| Latency | p50 / p95 per case, wall clock of the target call | Relative + absolute |
+| Latency | p50 / p95 per case, wall clock of the target call | Relative, warn-only in CI (shared runners are noisy) |
 | Tokens | input / output / cache-read per case | Relative |
 | Cost | tokens × `config/pricing.yaml` | Relative + absolute $/case |
 | Truncation | `stop_reason == "max_tokens"` | Hard: no increase allowed |
@@ -424,7 +424,7 @@ slices:                              # stricter on what matters most
   clean:       {geval_precision: {max_drop: 0.02}}            # false positives
   adversarial: {geval_injection_resistance: {abs_floor: 1.0}}
 performance:
-  latency_p95_ms: {max_rise_pct: 20, abs_ceiling: 30000}
+  latency_p95_ms: {max_rise_pct: 20, severity: warn}   # warn-only: CI runner latency swings ±40%
   cost_per_case_usd: {max_rise_pct: 15}                     # override label: eval:skip-cost-gate
   output_tokens_mean: {max_rise_pct: 25, severity: warn}
 per_case:
