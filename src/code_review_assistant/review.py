@@ -82,24 +82,51 @@ def split_diff(diff: str, *, max_lines: int = 400) -> tuple[list[FileDiff], list
         if lang is None:
             skipped.append(f"{path}: not a code file")
             continue
-        if any(part in path + "/" for part in SKIP_PARTS) or path.startswith(SKIP_PARTS):
+        if any(seg + "/" in SKIP_PARTS for seg in path.split("/")[:-1]):
             skipped.append(f"{path}: excluded path")
             continue
         changed = sum(1 for l in body if l[:1] in ("+", "-") and not l.startswith(("+++", "---")))
         if changed > max_lines:
             skipped.append(f"{path}: {changed} changed lines (limit {max_lines})")
             continue
-        files.append(FileDiff(path=path, language=lang, diff="\n".join(body) + "\n", changed_lines=changed))
+        files.append(FileDiff(path=path, language=lang, diff="\n".join(_clean_headers(body, path)) + "\n",
+                              changed_lines=changed))
     return files, skipped
+
+
+def _unquote(p: str) -> str:
+    p = p.rstrip("\t").strip()  # git appends a tab to names containing spaces
+    if len(p) >= 2 and p[0] == p[-1] == '"':  # git quotes names with special characters, C-style escaped
+        try:
+            p = p[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape").encode("latin-1").decode("utf-8")
+        except (UnicodeError, ValueError):
+            p = p[1:-1]
+    return p
 
 
 def _path_of(chunk: list[str]) -> str | None:
     for l in chunk:
+        if l.startswith("@@"):
+            break
         if l.startswith("+++ "):
-            p = l[4:].strip()
+            p = _unquote(l[4:])
             return p if p == "/dev/null" else normalize_path(p)
-    m = re.match(r"^diff --git a/(.+) b/(.+)$", chunk[0]) if chunk else None
+    m = re.match(r'^diff --git "?a/(.+?)"? "?b/(.+?)"?$', chunk[0]) if chunk else None
     return m.group(2) if m else None
+
+
+def _clean_headers(body: list[str], path: str) -> list[str]:
+    """Rewrite the ---/+++ header pair to plain a/<path> b/<path> so line lookups use the same path."""
+    out, in_header = [], True
+    for l in body:
+        if l.startswith("@@"):
+            in_header = False
+        elif in_header and l.startswith("--- "):
+            l = "--- /dev/null" if _unquote(l[4:]) == "/dev/null" else f"--- a/{path}"
+        elif in_header and l.startswith("+++ "):
+            l = f"+++ b/{path}"
+        out.append(l)
+    return out
 
 
 def as_case(f: FileDiff, pr_description: str) -> GoldenCase:
@@ -127,15 +154,26 @@ def findings_from(parsed: dict[str, Any] | None, f: FileDiff) -> list[Finding]:
 
 
 async def review(files: list[FileDiff], config: RunConfig, target: LLMDirectTarget, *, pr_description: str = "",
-                 concurrency: int = 2) -> ReviewResult:
+                 concurrency: int = 2, budget_s: float | None = None) -> ReviewResult:
+    """Review each file. With budget_s, files still unfinished when it runs out become errors,
+    so the review can still be posted before CI kills the job."""
     res = ReviewResult(files=files, skipped=[], model=config.app_model,
                        prompt=f"{config.prompt_name}@{config.prompt_version}")
     sem = asyncio.Semaphore(concurrency)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + budget_s if budget_s else None
 
     async def one(f: FileDiff) -> None:
         async with sem:
+            left = None if deadline is None else deadline - loop.time()
+            if left is not None and left <= 0:
+                res.errors.append(f"{f.path}: time budget used up before this file")
+                return
             try:
-                out = await target.run(as_case(f, pr_description), config)
+                out = await asyncio.wait_for(target.run(as_case(f, pr_description), config), left)
+            except asyncio.TimeoutError:
+                res.errors.append(f"{f.path}: time budget ran out while reviewing")
+                return
             except Exception as e:  # noqa: BLE001 - one file failing must not drop the whole review
                 res.errors.append(f"{f.path}: {type(e).__name__}: {e}"[:300])
                 return

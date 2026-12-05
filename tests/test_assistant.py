@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
+
+import pytest
 
 from code_review_assistant import MARKER
 from code_review_assistant.github import comment_body, review_body
 from code_review_assistant.harvest import harvest
-from code_review_assistant.review import findings_from, review, split_diff
+from code_review_assistant.review import ReviewResult, findings_from, review, split_diff
 from evalgate.config import load_run_config
 from evalgate.models import TargetOutput
 
@@ -146,3 +149,73 @@ def test_harvest_collects_only_new_thumbs_down(tmp_path):
     # once it's in golden/candidates, it's not collected again
     (tmp_path / "x.jsonl").write_text(json.dumps({"note": r["note"]}) + "\n")
     assert harvest(gh, "o/r", tmp_path)[0] == []
+
+
+def test_excluded_dirs_match_whole_path_segments():
+    diff = "".join(f"diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n@@ -1 +1 @@\n-a\n+b\n"
+                   for p in ("src/rebuild/x.py", "tools/redist/y.py", "build/z.py", "pkg/node_modules/w.js"))
+    files, skipped = split_diff(diff)
+    assert [f.path for f in files] == ["src/rebuild/x.py", "tools/redist/y.py"]
+    assert sum("excluded path" in s for s in skipped) == 2
+
+
+def test_quoted_git_paths_are_reviewed_and_line_lookup_still_works():
+    diff = ('diff --git "a/src/donn\\303\\251es.py" "b/src/donn\\303\\251es.py"\n'
+            '--- "a/src/donn\\303\\251es.py"\n+++ "b/src/donn\\303\\251es.py"\n@@ -1 +1 @@\n-a\n+b = 1\n'
+            "diff --git a/my file.py b/my file.py\n--- a/my file.py\t\n+++ b/my file.py\t\n@@ -1 +1 @@\n-a\n+c = 2\n")
+    files, skipped = split_diff(diff)
+    assert [f.path for f in files] == ["src/données.py", "my file.py"] and not skipped
+    f = files[1]
+    assert f.diff.startswith("--- a/my file.py\n+++ b/my file.py\n@@")
+    parsed = {"findings": [{"line": 1, "severity": "low", "type": "style", "title": "t", "explanation": "e"}]}
+    assert findings_from(parsed, f)[0].inline
+
+
+def test_model_text_cannot_mention_people():
+    files, _ = split_diff(GIT_DIFF)
+    parsed = {"findings": [{"line": 11, "severity": "high", "type": "security", "title": "ping @octocat",
+                            "explanation": "ask @org/security-team", "suggested_fix": "cc @admin"}]}
+    res = ReviewResult(files=files, skipped=[], findings=findings_from(parsed, files[0]), model="m", prompt="p")
+    body = comment_body(res.findings[0], res)
+    assert "@octocat" not in body and "@org/" not in body and "@admin" not in body
+    assert "@​octocat" in body
+
+
+class SlowTarget(FakeTarget):
+    async def run(self, case, config, repeat=0):
+        if "os.system" in case.input.diff:
+            await asyncio.sleep(5)
+        return await super().run(case, config, repeat) if "os.system" not in case.input.diff else None
+
+
+async def test_time_budget_reports_unfinished_files_instead_of_hanging():
+    files, _ = split_diff(GIT_DIFF)
+    cfg = load_run_config(ROOT / "config" / "models.yaml", ROOT / "prompts")
+    res = await review(files, cfg, SlowTarget(), concurrency=1, budget_s=0.5)
+    assert [f.title for f in res.findings] == ["SQL injection"]
+    assert res.errors == ["tools/new.py: time budget ran out while reviewing"]
+
+
+def test_harvest_tolerates_deleted_users_and_skips_pending_triage(tmp_path):
+    bot = MARKER + "id=abc prompt=code_review@v1 model=m -->\n🔴 **SQL injection** · `high` · security\n\nwhy"
+    ghost = _comment(2, "nope", reply_to=1)
+    ghost["user"] = None
+    gh = FakeGitHub([_comment(1, bot, down=1), ghost],
+                    {5: [{"filename": "app/db.py", "status": "modified", "patch": "@@ -10,1 +10,1 @@\n-a\n+b"}]},
+                    {5: {"body": ""}})
+    rows, _ = harvest(gh, "o/r", tmp_path / "golden")
+    assert "ghost: nope" in rows[0]["note"]
+    pending = tmp_path / "pending"
+    pending.mkdir()
+    (pending / "bot-feedback-x.jsonl").write_text(json.dumps({"note": rows[0]["note"]}) + "\n")
+    assert harvest(gh, "o/r", tmp_path / "golden", pending)[0] == []
+
+
+def test_bad_ollama_timeout_env_falls_back(monkeypatch):
+    from evalgate.llm import ollama_native
+
+    monkeypatch.setenv("OLLAMA_TIMEOUT_S", "30m")
+    with pytest.warns(UserWarning):
+        assert ollama_native.timeout_s() == ollama_native.DEFAULT_TIMEOUT_S
+    monkeypatch.setenv("OLLAMA_TIMEOUT_S", "1800")
+    assert ollama_native.timeout_s() == 1800.0

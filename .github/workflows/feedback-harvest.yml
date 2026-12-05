@@ -20,16 +20,27 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Build image
         run: docker build -t evalgate:harvest .
       - name: Collect 👎 comments -> candidates
         id: collect
+        shell: bash   # -o pipefail: a crash must fail the job, not look like "nothing new"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p results/assistant golden/candidates
+          mkdir -p results/assistant/pending golden/candidates
+          # candidates still waiting in unmerged triage branches must not be collected again
+          git fetch -q origin '+refs/heads/bot/feedback-*:refs/remotes/origin/bot/feedback-*' || true
+          for b in $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/bot/feedback-*'); do
+            for f in $(git diff --name-only "origin/main...$b" -- golden/candidates); do
+              git show "$b:$f" > "results/assistant/pending/$(basename "$b")-$(basename "$f")" || true
+            done
+          done
           RUN="docker run --rm -v $PWD:/work -u $(id -u) -e HOME=/tmp -e GITHUB_TOKEN"
-          $RUN --entrypoint cra evalgate:harvest harvest --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+          $RUN --entrypoint cra evalgate:harvest harvest --repo "$GITHUB_REPOSITORY" \
+            --candidates-dir golden/candidates --candidates-dir results/assistant/pending | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -s results/assistant/production_feedback.jsonl ]; then
             $RUN evalgate:harvest feedback collect --production results/assistant/production_feedback.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
             echo "new=true" >> "$GITHUB_OUTPUT"

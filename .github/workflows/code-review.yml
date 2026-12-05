@@ -24,7 +24,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       !startsWith(github.head_ref, 'bot/')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 90   # setup (~15 min) + --time-budget 60 for the model calls + posting
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,8 +37,11 @@ jobs:
         run: |
           git worktree add .prod "$BASE"
           mkdir -p results/assistant
-          git diff --no-color "$BASE"..."$HEAD" > results/assistant/pr.diff
-          if git diff --name-only "$BASE"..."$HEAD" | grep -qE '\.(py|js|jsx|mjs|ts|tsx|go|java|kt|rb|rs|php|cs|c|h|cc|cpp|hpp|swift|scala|sh|sql)$'; then
+          git -c core.quotePath=false diff --no-color "$BASE"..."$HEAD" > results/assistant/pr.diff
+          # same exclusions as code_review_assistant.review.SKIP_PARTS, so Ollama isn't started for nothing
+          if git -c core.quotePath=false diff --name-only "$BASE"..."$HEAD" \
+              | grep -vE '(^|/)(vendor|node_modules|dist|build|golden|baselines|results|\.github)/' \
+              | grep -qE '\.(py|js|jsx|mjs|ts|tsx|go|java|kt|rb|rs|php|cs|c|h|cc|cpp|hpp|swift|scala|sh|sql)$'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"; echo "No code files changed: nothing to review."
@@ -58,6 +61,7 @@ jobs:
         run: scripts/ci_ollama.sh .prod/config/models.yaml
       - name: Review and post
         if: steps.diff.outputs.code == 'true'
+        shell: bash   # -o pipefail: a cra failure must fail the step, not be hidden by tee
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -73,7 +77,7 @@ jobs:
             --diff results/assistant/pr.diff \
             --models .prod/config/models.yaml --prompts .prod/prompts \
             --schema .prod/golden/schemas/review_output.schema.json \
-            --pr-description "$PR_DESC" --max-files 6 \
+            --pr-description "$PR_DESC" --max-files 6 --time-budget 60 \
             --repo "$GITHUB_REPOSITORY" --pr "$PR" --commit "$HEAD" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Make model cache readable for actions/cache
         if: always() && steps.diff.outputs.code == 'true'

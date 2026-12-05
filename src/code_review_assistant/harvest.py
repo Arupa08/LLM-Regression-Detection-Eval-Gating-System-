@@ -19,24 +19,25 @@ _TITLE = re.compile(r"\*\*(.+?)\*\*")
 _TYPE = re.compile(r"· `\w+` · (\w+)")
 
 
-def already_collected(candidates_dir: Path) -> set[str]:
+def already_collected(*candidates_dirs: Path) -> set[str]:
     seen: set[str] = set()
-    for f in candidates_dir.glob("*.jsonl"):
+    for f in (f for d in candidates_dirs for f in d.glob("**/*.jsonl")):
         seen.update(re.findall(r"https://github\.com/[^\s\"]+#discussion_r\d+", f.read_text(encoding="utf-8")))
     return seen
 
 
-def harvest(gh: GitHub, repo: str, candidates_dir: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
+def harvest(gh: GitHub, repo: str, *candidates_dirs: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """candidates_dirs: golden/candidates plus candidates still waiting in open triage PRs."""
     comments = [c for c in gh.paginate(f"/repos/{repo}/pulls/comments", sort="created", direction="asc")]
     mine = [c for c in comments if (c.get("body") or "").startswith(MARKER)]
     replies: dict[int, list[str]] = {}
     for c in comments:
         if c.get("in_reply_to_id"):
-            replies.setdefault(c["in_reply_to_id"], []).append(f"{c['user']['login']}: {c['body'].strip()}")
+            replies.setdefault(c["in_reply_to_id"], []).append(f"{(c.get('user') or {}).get('login', 'ghost')}: {(c.get('body') or '').strip()}")
     stats = {"assistant_comments": len(mine),
              "thumbs_up": sum(c.get("reactions", {}).get("+1", 0) > 0 for c in mine),
              "thumbs_down": sum(c.get("reactions", {}).get("-1", 0) > 0 for c in mine)}
-    seen = already_collected(candidates_dir)
+    seen = already_collected(*candidates_dirs)
     rows, files_cache, pr_cache = [], {}, {}
     for c in mine:
         if c.get("reactions", {}).get("-1", 0) == 0 or c["html_url"] in seen:

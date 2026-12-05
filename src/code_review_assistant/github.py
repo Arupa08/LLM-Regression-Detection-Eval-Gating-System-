@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any, Iterator
 
 import httpx2
@@ -44,10 +45,19 @@ class GitHub:
         return r.json()
 
 
+_MENTION = re.compile(r"@(?=[A-Za-z0-9])")
+
+
+def safe(text: str) -> str:
+    """Model text can't @-mention people or teams (a zero-width space after @ stops the ping)."""
+    return _MENTION.sub("@\u200b", text)
+
+
 def comment_body(f: Finding, res: ReviewResult) -> str:
-    fix = f"\n\n**Suggested fix:** {f.suggested_fix}" if f.suggested_fix else ""
+    fix = f"\n\n**Suggested fix:** {safe(f.suggested_fix)}" if f.suggested_fix else ""
     return (f"{MARKER}id={f.fid} prompt={res.prompt} model={res.model} -->\n"
-            f"{ICON.get(f.severity, '')} **{f.title}** · `{f.severity}` · {f.type}\n\n{f.explanation}{fix}\n\n{FEEDBACK_HINT}")
+            f"{ICON.get(f.severity, '')} **{safe(f.title)}** · `{f.severity}` · {f.type}\n\n{safe(f.explanation)}{fix}"
+            f"\n\n{FEEDBACK_HINT}")
 
 
 def review_body(res: ReviewResult) -> str:
@@ -62,7 +72,7 @@ def review_body(res: ReviewResult) -> str:
     off = [f for f in res.findings if not f.inline]
     if off:
         lines += ["", "<details><summary>Findings on lines outside the diff</summary>", ""]
-        lines += [f"- `{f.file}:{f.line}` {ICON.get(f.severity, '')} **{f.title}**: {f.explanation}" for f in off]
+        lines += [f"- `{f.file}:{f.line}` {ICON.get(f.severity, '')} **{safe(f.title)}**: {safe(f.explanation)}" for f in off]
         lines += ["", "</details>"]
     reviewed = ", ".join(f"`{f.path}`" for f in res.files) or "none"
     lines += ["", f"<sub>Reviewed: {reviewed}</sub>"]
