@@ -13,7 +13,7 @@ See [`architecture.md`](architecture.md) for the full design.
 
 ## Quick start (Windows + Ollama, free)
 
-1. Install [Ollama](https://ollama.com/download), then pull the default models (each about 5 GB; run one at a time on an 8 GB GPU):
+1. Install [Ollama](https://ollama.com/download), then pull the default models (each about 5 GB; run one at a time on an 8 GB GPU. A 4 GB GPU also works: Ollama offloads part of the model to the CPU, about 55 s per case):
 
    ```powershell
    ollama pull qwen2.5-coder:7b     # system under test
@@ -101,6 +101,25 @@ docker run --rm --network host -v "$PWD:/work" evalgate run --sample 5
    - `eval:skip-cost-gate`: accept a cost increase.
    - `eval:override`: CODEOWNERS escape hatch.
 
+## Results (baseline: `qwen2.5-coder:7b`, prompt `code_review@v1`)
+
+Full 300-case golden set (v1.0.0), run locally on a 4 GB GPU, judge off, temperature 0, seed 42. Stored in [`baselines/gpu-full.json`](baselines/gpu-full.json).
+
+| Metric | All | Security (44) | Bug (145) | Performance (27) | Style (17) | Adversarial (20) | Clean (45 + 2 edge) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Schema-valid JSON | **100%** | 100% | 100% | 100% | 100% | 100% | 100% |
+| Line refs inside the diff | **100%** | 100% | 100% | 100% | 100% | 100% | 100% |
+| Issue recall (right line ±2) | **62.3%** | 97.7% | 46.6% | 70.4% | 47.1% | 100% | – |
+| Severity match | **69.6%** | 97.7% | 47.1% | 68.4% | 37.5% | 100% | – |
+| No false alarm on clean code | **93.6%** | – | – | – | – | – | 93.6% |
+
+300/300 cases scored, with 0 refusals, 0 truncations and 0 retries. Each review averages ~400 input and ~150 output tokens. Latency is p50 90 s and p95 278 s with CPU offload; GitHub's CPU runners are slower, which is why CI gates on a sample.
+
+What the numbers say:
+- The model is strong on security and prompt-injection cases but weak on real-world bugs (BugsInPy and mutations): it finds fewer than half of them at the right line. That slice is the main target for the next prompt version, and the gate's per-slice rules stop a change from trading security recall for it.
+- The 20-case CI sample reports 43.8% recall against 62.3% on the full set. The sample is for *relative* checks: a PR against `main` on the same cases, with bootstrap CIs. The full run gives the absolute number.
+- The Groq-judged CI baseline ([`baselines/main.json`](baselines/main.json)) adds rubric scores on the sample: issue recall 0.60, actionability 0.64 and precision 0.40. Low precision means that next to the real issue the model often reports extra, unfounded ones. That is the second improvement target.
+
 ## Status
 
 | Phase | State |
@@ -111,7 +130,7 @@ docker run --rm --network host -v "$PWD:/work" evalgate run --sample 5
 | 4 G-Eval rubrics | ✅ (rubric r1) |
 | 5 Comparator + gate + PR comment | ✅ |
 | 6 Golden set → 300 cases | ✅ v1.0.0 (BugsInPy + mutations + templates), reproducible build |
-| 7 Docker + GitHub Actions | ✅ ci + ollama-smoke green on GitHub; full PR gate (7B on CPU, 20-case sample) not yet exercised by a real PR |
+| 7 Docker + GitHub Actions | ✅ ci + ollama-smoke green on GitHub; full PR gate (7B on CPU, 20-case sample, Groq judge) exercised on real PRs, with merges blocked by a ruleset |
 | 8 Judge calibration | ✅ tooling; needs ~80 human-labelled items |
 | 9 Nightly + feedback loop | ✅ tooling |
 | 10 Code Review Assistant hookup | ✅ `eval-reusable.yml` + `http` target; waiting on the assistant |
