@@ -326,13 +326,17 @@ def calibrate_sheet(
     sample: int = typer.Option(80, help="Cases to sample (stratified by category)"),
     metric: list[str] = typer.Option([], help="Metrics to label (default: all judge metrics in the run)"),
     out: Path = typer.Option(Path("calibration") / "to_label.jsonl"),
+    cache_dir: Path = typer.Option(paths.CACHE_DIR, help="Output cache of the run (for the reviewed text)"),
 ) -> None:
     """Export a blind labelling sheet for human raters."""
-    from evalgate.calibration import make_sheet
+    from evalgate.calibration import cached_outputs, make_sheet
 
     run_ = _load_run(run_file)
     metrics = metric or run_.meta.judge.metrics
-    rows = make_sheet(run_, load_golden(golden_dir).by_id(), metrics, sample)
+    outputs = cached_outputs(run_, cache_dir)
+    if not outputs:
+        typer.secho(f"warning: no cached outputs under {cache_dir}; raters won't see the reviews", err=True)
+    rows = make_sheet(run_, load_golden(golden_dir).by_id(), metrics, sample, outputs=outputs)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     typer.echo(f"wrote {len(rows)} items to label -> {out}  (fill human_score 0..1 and rater, save under calibration/human_labels/)")

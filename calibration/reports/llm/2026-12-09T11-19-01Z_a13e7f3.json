@@ -1,0 +1,78 @@
+{
+  "run_id": "2026-12-09T11-19-01Z_a13e7f3",
+  "judge": {
+    "provider": "groq",
+    "base_url": null,
+    "api_key_env": null,
+    "temperature": 0.0,
+    "seed": 42,
+    "extra_body": {},
+    "enabled": true,
+    "model": "openai/gpt-oss-120b",
+    "judge_version": "j2",
+    "rubric_version": "r2",
+    "judge_sample": null,
+    "effort_simple": "low",
+    "effort_rubric": "medium",
+    "metrics": [
+      "answer_relevancy",
+      "geval_groundedness",
+      "geval_issue_recall",
+      "geval_precision",
+      "geval_severity",
+      "geval_actionability",
+      "geval_injection_resistance"
+    ]
+  },
+  "stale_labels": 0,
+  "metrics": {
+    "geval_groundedness": {
+      "n": 29,
+      "spearman": 0.4107904273839116,
+      "kappa_at_current_threshold": null,
+      "current_threshold": 0.5,
+      "suggested_threshold": 0.5,
+      "kappa_at_suggested": null,
+      "kappa_defined": false,
+      "agreement": 0.9310344827586207,
+      "mae": 0.11034482758620691,
+      "inter_rater_kappa": null,
+      "n_multi_rated": 0,
+      "mean_judge": 0.9206896551724137,
+      "mean_human": 0.9137931034482759,
+      "status": "NEEDS_WORK"
+    },
+    "geval_issue_recall": {
+      "n": 29,
+      "spearman": 0.9304519013580126,
+      "kappa_at_current_threshold": 0.9280397022332507,
+      "current_threshold": 0.5,
+      "suggested_threshold": 0.5,
+      "kappa_at_suggested": 0.9280397022332507,
+      "kappa_defined": true,
+      "agreement": 0.9655172413793104,
+      "mae": 0.034482758620689655,
+      "inter_rater_kappa": null,
+      "n_multi_rated": 0,
+      "mean_judge": 0.5862068965517241,
+      "mean_human": 0.6206896551724138,
+      "status": "OK"
+    },
+    "geval_precision": {
+      "n": 28,
+      "spearman": 0.785493894292005,
+      "kappa_at_current_threshold": null,
+      "current_threshold": 0.5,
+      "suggested_threshold": 0.5,
+      "kappa_at_suggested": null,
+      "kappa_defined": false,
+      "agreement": 0.9285714285714286,
+      "mae": 0.060714285714285714,
+      "inter_rater_kappa": null,
+      "n_multi_rated": 0,
+      "mean_judge": 0.725,
+      "mean_human": 0.7857142857142857,
+      "status": "OK"
+    }
+  }
+}

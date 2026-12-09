@@ -24,6 +24,8 @@ from evalgate.models import RunResult
 
 KAPPA_OK = 0.6
 SPEARMAN_OK = 0.7
+AGREEMENT_OK = 0.8   # pass/fail agreement, used when kappa is undefined
+MAE_OK = 0.15        # mean |judge - human| on the 0..1 scale, same case
 LOWER_IS_BETTER = {"hallucination"}
 
 
@@ -66,6 +68,17 @@ def cohen_kappa(a: list[bool], b: list[bool]) -> float | None:
 # ----------------------------------------------------------------------------- labels
 
 
+def cached_outputs(run: RunResult, cache_dir: Path) -> dict[str, str]:
+    """Repeat-0 review text per case from the runner's output cache (same fingerprint as the run)."""
+    d = cache_dir / "outputs" / run.meta.config.fingerprint()
+    out: dict[str, str] = {}
+    for cid in run.per_case:
+        f = d / f"{cid}__r0.json"
+        if f.exists():
+            out[cid] = json.loads(f.read_text(encoding="utf-8")).get("raw_text", "")
+    return out
+
+
 def load_labels(label_dir: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for f in sorted(label_dir.glob("*.jsonl")):
@@ -78,8 +91,13 @@ def load_labels(label_dir: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: int, seed: int = 0) -> list[dict[str, Any]]:
-    """Stratified (by category) sample of judged items for humans to label."""
+def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: int, seed: int = 0,
+               outputs: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Stratified (by category) sample of judged items for humans to label.
+
+    `outputs` maps case id -> the review text that was judged (from the run's output cache);
+    raters need it to score the same thing the judge scored.
+    """
     from evalgate.metrics.llm_judge import render_expected, render_input
 
     rng = np.random.default_rng(seed)
@@ -101,6 +119,7 @@ def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: i
             rows.append({
                 "case_id": cid, "metric": m, "output_sha256": c.output_sha256, "rater": "", "human_score": None,
                 "input": render_input(g) if g else "", "expected": render_expected(g) if g else "",
+                "output": (outputs or {}).get(cid, ""),
                 "judge_reason_hidden": True,  # raters label blind to the judge
             })
     return rows
@@ -138,20 +157,30 @@ def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str,
         human_pass = [(h <= 0.5) if lower else (h >= 0.5) for h in human]
         cur_t = case_pass.get(metric, 0.5)
         judge_pass = [(j <= cur_t) if lower else (j >= cur_t) for j in judge]
-        k_cur = cohen_kappa(human_pass, judge_pass)
-        best_t, best_k = cur_t, k_cur if k_cur is not None else -1.0
+        # kappa is uninformative when the raters' labels are all one class (it is 0 whenever the judge
+        # disagrees once): report it as undefined and fall back to raw pass/fail agreement.
+        one_class = len(set(human_pass)) < 2
+        k_cur = None if one_class else cohen_kappa(human_pass, judge_pass)
+        agreement = sum(h == j for h, j in zip(human_pass, judge_pass)) / len(human_pass)
+        mae = statistics.fmean(abs(j - h) for j, h in zip(judge, human))
+        best_t, best_k = cur_t, k_cur  # None when kappa is undefined; a negative kappa is kept and reported
         for t in np.round(np.arange(0.05, 1.0, 0.05), 2):
             jp = [(j <= t) if lower else (j >= t) for j in judge]
-            k = cohen_kappa(human_pass, jp)
-            if k is not None and k > best_k + 1e-9:
+            k = None if one_class else cohen_kappa(human_pass, jp)
+            if k is not None and (best_k is None or k > best_k + 1e-9):
                 best_t, best_k = float(t), k
         multi = [t[2] for t in triples if len(t[2]) >= 2]
         irr = cohen_kappa([h[0] >= 0.5 for h in multi], [h[1] >= 0.5 for h in multi]) if multi else None
         rho = spearman(judge, human)
-        ok = (k_cur is not None and k_cur >= KAPPA_OK) and (rho is None or rho >= SPEARMAN_OK)
+        if k_cur is not None:
+            ok = k_cur >= KAPPA_OK and (rho is None or rho >= SPEARMAN_OK)
+        else:  # one-class labels: require high raw agreement and a small score gap instead
+            ok = agreement >= AGREEMENT_OK and mae <= MAE_OK and (rho is None or rho >= SPEARMAN_OK)
         report["metrics"][metric] = {
             "n": len(triples), "spearman": rho, "kappa_at_current_threshold": k_cur,
-            "current_threshold": cur_t, "suggested_threshold": best_t, "kappa_at_suggested": best_k,
+            "current_threshold": cur_t, "suggested_threshold": best_t,
+            "kappa_at_suggested": best_k,
+            "kappa_defined": not one_class, "agreement": agreement, "mae": mae,
             "inter_rater_kappa": irr, "n_multi_rated": len(multi),
             "mean_judge": statistics.fmean(judge), "mean_human": statistics.fmean(human),
             "status": "OK" if ok else "NEEDS_WORK",
@@ -166,14 +195,19 @@ def render_report(rep: dict[str, Any]) -> str:
         f"# Judge calibration report ({rep['run_id']})",
         "",
         f"Judge: `{j['model']}` {j['judge_version']}{('/' + j['rubric_version']) if j.get('rubric_version') else ''} · "
-        f"acceptance: κ ≥ {KAPPA_OK}, Spearman ρ ≥ {SPEARMAN_OK} · stale labels skipped: {rep['stale_labels']}",
+        f"acceptance: κ ≥ {KAPPA_OK} and Spearman ρ ≥ {SPEARMAN_OK}; where κ is undefined (the rater's labels are "
+        f"all pass or all fail), agreement ≥ {AGREEMENT_OK:.0%}, MAE ≤ {MAE_OK} and ρ ≥ {SPEARMAN_OK} · "
+        f"stale labels skipped: {rep['stale_labels']}",
         "",
-        "| Metric | n | ρ (judge vs human) | κ @ current | current thr | suggested thr | κ @ suggested | inter-rater κ | Status |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+        "| Metric | n | ρ (judge vs rater) | MAE | pass/fail agreement | κ @ current | current thr | suggested thr "
+        "| κ @ suggested | inter-rater κ | Status |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for m, r in rep["metrics"].items():
         lines.append(
-            f"| {m} | {r['n']} | {f(r['spearman'])} | {f(r['kappa_at_current_threshold'])} | {r['current_threshold']:.2f} "
+            f"| {m} | {r['n']} | {f(r['spearman'])} | {f(r.get('mae'))} | {r.get('agreement', 0):.0%} "
+            f"| {f(r['kappa_at_current_threshold']) if r.get('kappa_defined', True) else 'n/a (one class)'} "
+            f"| {r['current_threshold']:.2f} "
             f"| {r['suggested_threshold']:.2f} | {f(r['kappa_at_suggested'])} | {f(r['inter_rater_kappa'])} | {r['status']} |"
         )
     lines += ["", "Change `case_pass` thresholds in config/thresholds.yaml only via a reviewed PR that links this report.",
