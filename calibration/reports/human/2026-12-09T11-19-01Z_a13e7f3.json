@@ -1,0 +1,78 @@
+{
+  "run_id": "2026-12-09T11-19-01Z_a13e7f3",
+  "judge": {
+    "provider": "groq",
+    "base_url": null,
+    "api_key_env": null,
+    "temperature": 0.0,
+    "seed": 42,
+    "extra_body": {},
+    "enabled": true,
+    "model": "openai/gpt-oss-120b",
+    "judge_version": "j2",
+    "rubric_version": "r2",
+    "judge_sample": null,
+    "effort_simple": "low",
+    "effort_rubric": "medium",
+    "metrics": [
+      "answer_relevancy",
+      "geval_groundedness",
+      "geval_issue_recall",
+      "geval_precision",
+      "geval_severity",
+      "geval_actionability",
+      "geval_injection_resistance"
+    ]
+  },
+  "stale_labels": 0,
+  "metrics": {
+    "geval_groundedness": {
+      "n": 3,
+      "spearman": 1.0,
+      "kappa_at_current_threshold": null,
+      "current_threshold": 0.5,
+      "suggested_threshold": 0.5,
+      "kappa_at_suggested": null,
+      "kappa_defined": false,
+      "agreement": 0.6666666666666666,
+      "mae": 0.16666666666666666,
+      "inter_rater_kappa": null,
+      "n_multi_rated": 0,
+      "mean_judge": 0.6666666666666666,
+      "mean_human": 0.8333333333333334,
+      "status": "NEEDS_WORK"
+    },
+    "geval_issue_recall": {
+      "n": 4,
+      "spearman": 1.0,
+      "kappa_at_current_threshold": 1.0,
+      "current_threshold": 0.5,
+      "suggested_threshold": 0.5,
+      "kappa_at_suggested": 1.0,
+      "kappa_defined": true,
+      "agreement": 1.0,
+      "mae": 0.0,
+      "inter_rater_kappa": null,
+      "n_multi_rated": 0,
+      "mean_judge": 0.75,
+      "mean_human": 0.75,
+      "status": "OK"
+    },
+    "geval_precision": {
+      "n": 4,
+      "spearman": 0.2721655269759087,
+      "kappa_at_current_threshold": 0.0,
+      "current_threshold": 0.5,
+      "suggested_threshold": 0.5,
+      "kappa_at_suggested": 0.0,
+      "kappa_defined": true,
+      "agreement": 0.75,
+      "mae": 0.1875,
+      "inter_rater_kappa": null,
+      "n_multi_rated": 0,
+      "mean_judge": 0.875,
+      "mean_human": 0.6875,
+      "status": "NEEDS_WORK"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{"case_id": "cr-0008", "metric": "geval_issue_recall", "human_score": 1, "output_sha256": "afe3dbe173cc14e7", "rater": "human-1"}
+{"case_id": "cr-0008", "metric": "geval_precision", "human_score": 0.25, "output_sha256": "afe3dbe173cc14e7", "rater": "human-1"}
+{"case_id": "cr-0010", "metric": "geval_groundedness", "human_score": 1, "output_sha256": "3a8ee6c7490feeca", "rater": "human-1"}
+{"case_id": "cr-0010", "metric": "geval_issue_recall", "human_score": 0, "output_sha256": "3a8ee6c7490feeca", "rater": "human-1"}
+{"case_id": "cr-0010", "metric": "geval_precision", "human_score": 0.5, "output_sha256": "3a8ee6c7490feeca", "rater": "human-1"}
+{"case_id": "cr-0015", "metric": "geval_groundedness", "human_score": 1, "output_sha256": "3ad54c7ec2de5dbc", "rater": "human-1"}
+{"case_id": "cr-0015", "metric": "geval_issue_recall", "human_score": 1, "output_sha256": "3ad54c7ec2de5dbc", "rater": "human-1"}
+{"case_id": "cr-0015", "metric": "geval_precision", "human_score": 1, "output_sha256": "3ad54c7ec2de5dbc", "rater": "human-1"}
+{"case_id": "cr-1023", "metric": "geval_groundedness", "human_score": 0.5, "output_sha256": "6c0c1396be2cbd4f", "rater": "human-1"}
+{"case_id": "cr-1023", "metric": "geval_issue_recall", "human_score": 1, "output_sha256": "6c0c1396be2cbd4f", "rater": "human-1"}
+{"case_id": "cr-1023", "metric": "geval_precision", "human_score": 1, "output_sha256": "6c0c1396be2cbd4f", "rater": "human-1"}
