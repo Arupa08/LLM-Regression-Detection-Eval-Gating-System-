@@ -163,11 +163,11 @@ def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str,
         k_cur = None if one_class else cohen_kappa(human_pass, judge_pass)
         agreement = sum(h == j for h, j in zip(human_pass, judge_pass)) / len(human_pass)
         mae = statistics.fmean(abs(j - h) for j, h in zip(judge, human))
-        best_t, best_k = cur_t, k_cur if k_cur is not None else -1.0
+        best_t, best_k = cur_t, k_cur  # None when kappa is undefined; a negative kappa is kept and reported
         for t in np.round(np.arange(0.05, 1.0, 0.05), 2):
             jp = [(j <= t) if lower else (j >= t) for j in judge]
             k = None if one_class else cohen_kappa(human_pass, jp)
-            if k is not None and k > best_k + 1e-9:
+            if k is not None and (best_k is None or k > best_k + 1e-9):
                 best_t, best_k = float(t), k
         multi = [t[2] for t in triples if len(t[2]) >= 2]
         irr = cohen_kappa([h[0] >= 0.5 for h in multi], [h[1] >= 0.5 for h in multi]) if multi else None
@@ -179,7 +179,7 @@ def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str,
         report["metrics"][metric] = {
             "n": len(triples), "spearman": rho, "kappa_at_current_threshold": k_cur,
             "current_threshold": cur_t, "suggested_threshold": best_t,
-            "kappa_at_suggested": best_k if best_k >= 0 else None,
+            "kappa_at_suggested": best_k,
             "kappa_defined": not one_class, "agreement": agreement, "mae": mae,
             "inter_rater_kappa": irr, "n_multi_rated": len(multi),
             "mean_judge": statistics.fmean(judge), "mean_human": statistics.fmean(human),

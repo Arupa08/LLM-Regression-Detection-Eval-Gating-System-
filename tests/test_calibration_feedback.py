@@ -59,6 +59,18 @@ def test_one_class_labels_report_undefined_kappa_and_use_agreement():
     assert m["status"] == "OK"
 
 
+def test_negative_kappa_is_reported_not_hidden():
+    # the judge passes exactly the cases the rater fails: kappa < 0 at every threshold, and must show up
+    judge = {f"c{i}": s for i, s in enumerate([0.9, 0.9, 0.1, 0.1])}
+    human = {f"c{i}": s for i, s in enumerate([0.0, 0.0, 1.0, 1.0])}
+    labels = [{"case_id": k, "metric": "geval_issue_recall", "output_sha256": f"h{k}", "human_score": v, "rater": "a"}
+              for k, v in human.items()]
+    m = calibrate(fake_run(judge), labels, {"geval_issue_recall": 0.5})["metrics"]["geval_issue_recall"]
+    assert m["kappa_at_current_threshold"] == pytest.approx(-1.0)
+    assert m["kappa_at_suggested"] is not None
+    assert m["status"] == "NEEDS_WORK"
+
+
 def test_scrub_secrets_keeps_line_count():
     text = "+key = 'sk_live_ABCDEFGHIJKLMNOP'\n+-----BEGIN RSA PRIVATE KEY-----\n+abc\n+-----END RSA PRIVATE KEY-----\n+x"
     out, hits = scrub(text)
