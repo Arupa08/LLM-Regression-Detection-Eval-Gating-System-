@@ -148,8 +148,10 @@ def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str,
         humans = [float(r["human_score"]) for r in rows]
         by_metric[metric].append((judge, statistics.fmean(humans), humans))
 
+    rates = (run.aggregate or {}).get("rates", {})
     report: dict[str, Any] = {"run_id": run.meta.run_id, "judge": run.meta.judge.model_dump(),
-                              "stale_labels": stale, "metrics": {}}
+                              "stale_labels": stale, "judge_error_pct": rates.get("judge_error_pct"),
+                              "unjudged": _unjudged(run, labels), "metrics": {}}
     for metric, triples in sorted(by_metric.items()):
         judge = [t[0] for t in triples]
         human = [t[1] for t in triples]
@@ -188,6 +190,20 @@ def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str,
     return report
 
 
+def _unjudged(run: RunResult, labels: list[dict[str, Any]]) -> list[str]:
+    """Items of the calibrated metrics that the judge failed to score in this run (quota, timeouts, ...).
+
+    They never reach the labelling sheet, so they silently shrink n; list them so the report says so.
+    """
+    metrics = {r["metric"] for r in labels}
+    out = []
+    for cid, c in sorted(run.per_case.items()):
+        for m in sorted(metrics):
+            if c.metrics.get(m) is None and "JUDGE_ERROR" in str(c.reasons.get(m, "")):
+                out.append(f"{cid}/{m}")
+    return out
+
+
 def render_report(rep: dict[str, Any]) -> str:
     f = lambda v: "—" if v is None else f"{v:.2f}"  # noqa: E731
     j = rep["judge"]
@@ -199,6 +215,14 @@ def render_report(rep: dict[str, Any]) -> str:
         f"all pass or all fail), agreement ≥ {AGREEMENT_OK:.0%}, MAE ≤ {MAE_OK} and ρ ≥ {SPEARMAN_OK} · "
         f"stale labels skipped: {rep['stale_labels']}",
         "",
+    ]
+    err = rep.get("judge_error_pct")
+    if err:
+        lines += [f"**Judge errors in this run: {err:.1f}%** of judge calls failed (e.g. quota) and were left unscored; "
+                  "those items are excluded, not counted as 0.", ""]
+    if rep.get("unjudged"):
+        lines += ["Not scored by the judge, so not in the sample: " + ", ".join(f"`{x}`" for x in rep["unjudged"]), ""]
+    lines += [
         "| Metric | n | ρ (judge vs rater) | MAE | pass/fail agreement | κ @ current | current thr | suggested thr "
         "| κ @ suggested | inter-rater κ | Status |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",

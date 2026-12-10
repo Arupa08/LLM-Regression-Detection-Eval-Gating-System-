@@ -4,10 +4,11 @@
 
 **Setup**
 - **Reviews:** 30 golden cases, stratified by slice and reviewed by the system under test (`qwen2.5-coder:7b`, prompt `code_review@v1`, local GPU). Run `2026-12-09T11-19-01Z_a13e7f3`.
-- **Judge:** all 30 reviews scored on the three gated rubrics: issue recall, precision and groundedness. 29 cases have at least one of them, giving 86 items.
+- **Judge:** all 30 reviews scored on the three gated rubrics: issue recall, precision and groundedness. The run hit the Groq daily token quota near the end: **6% of judge calls failed** and were left unscored. That lost all three scores for `cr-3401` and precision for `cr-3304`. Unscored items never reach the labelling sheet, so they are excluded, not counted as 0. That leaves 29 cases and 86 items.
 - **Raters:** each rater scored the same 86 items on a 0 / 0.25 / 0.5 / 0.75 / 1 scale in the labelling desk (`calibration/labeler/`), blind to the judge's scores.
   - **`claude-opus-5-5`:** an LLM rater, all 86 items, in `calibration/llm_labels/`. This is **not** a human rater, and the results below are labelled accordingly.
   - **`human-1`:** a human rater, 11 items from the first 4 cases, in `calibration/human_labels/`. Too few to support conclusions; reported for completeness.
+- **Caveat on the rubric raters saw:** the labelling desk showed a one-line summary of each rubric, not the judge's full steps. For groundedness, the summary left out the judge's step "check in the diff that the referenced code exists", which makes the cited line part of the criterion. Both raters therefore scored a slightly different question than the judge. Some of the disagreements below come from that, not from the judge; they are marked. The desk now shows the judge's exact steps (`fix/calibration-review`).
 
 ## Results
 
@@ -38,19 +39,21 @@
   - `cr-1104`: claims a `TypeError` and an "attacker could exploit" security hole for a lambda that just returns `False`.
   - `cr-2016`: says `init()` will run on every call, when actually it never runs on first use.
   - `cr-1107`: calls a time-zone regression a high-severity security issue.
-- **Too harsh on line numbers.** It gave 0.0 to correct findings that sit one line off. In `cr-3304` the unsafe `yaml.load` is flagged on the comment line above it. The deterministic metrics already cover line accuracy (`det_line_ref_validity`, `det_issue_recall`), so groundedness should not.
-
-The same line-number effect appears once in precision (`cr-3008`, judge 0.0 vs. rater 1).
+- **Inconsistent.** It did mark down the same kind of error once: `cr-1023` ("infinite loop", when the code actually raises an error) got 0.0, while the three cases above got 1.0. Its rubric says all four are ungrounded ("misreads what the shown code does").
+- **Off-by-one lines: a rubric mismatch, not a judge error.** The judge gave 0.0 to correct findings cited one line off. In `cr-3304` the unsafe `yaml.load` is flagged on the comment line above it. Its rubric asks whether the referenced code exists at the cited line, so this follows the rubric. The raters scored it 1 because the desk's summary didn't show that step. The same applies to precision on `cr-3008` (judge 0.0 vs. rater 1). Whether line accuracy *should* count here is a rubric decision: the deterministic metrics already measure it (`det_line_ref_validity`, `det_issue_recall`).
 
 ## Recommendations
 
 - **Keep gating on the judge's issue recall** at the current threshold of 0.5; κ is 0.93 at both the current and suggested thresholds.
 - **Precision:** keep it gated. Agreement is 93% and MAE is 0.06.
-- **Groundedness:** make it **report-only** until the rubric is revised. This is a follow-up: metric rules in `config/thresholds.yaml` don't support `severity: warn` yet, so this PR leaves the gate unchanged. The next rubric (r3) should say:
-  - judge whether each claim about the code is true, not where the comment sits;
+- **Groundedness:** make it **report-only** until the rubric is revised. The reason is the judge's inconsistency on wrong explanations, which holds under its own rubric; the line-number disagreements alone would not justify it. This is a follow-up: metric rules in `config/thresholds.yaml` don't support `severity: warn` yet, so this PR leaves the gate unchanged. The next rubric (r3) should say:
+  - decide explicitly whether the cited line counts. The deterministic metrics cover it, so the recommendation is that it doesn't;
   - severity or type inflation, such as calling a bug "security", counts as an ungrounded claim.
   Then re-run this calibration.
-- **Next calibration round:** the human subset should reach at least 30 items, so the headline numbers are human-vs-judge rather than LLM-vs-judge.
+- **Next calibration round:**
+  - label with the updated desk, which shows the judge's exact rubric steps;
+  - grow the human subset to at least 30 items, so the headline numbers are human-vs-judge rather than LLM-vs-judge;
+  - start the judge run on a fresh day of Groq quota, so no items are lost.
 
 ## Reproduce
 

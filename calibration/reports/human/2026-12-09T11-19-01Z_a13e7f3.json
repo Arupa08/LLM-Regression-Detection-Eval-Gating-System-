@@ -25,6 +25,13 @@
     ]
   },
   "stale_labels": 0,
+  "judge_error_pct": 6.04,
+  "unjudged": [
+    "cr-3304/geval_precision",
+    "cr-3401/geval_groundedness",
+    "cr-3401/geval_issue_recall",
+    "cr-3401/geval_precision"
+  ],
   "metrics": {
     "geval_groundedness": {
       "n": 3,
