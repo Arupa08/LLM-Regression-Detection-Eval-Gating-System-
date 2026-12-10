@@ -56,6 +56,8 @@ pre{margin:0;font:13px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-x:au
 .q:first-of-type{border-top:0}
 .q h4{margin:0;font:600 16px/1.3 Inter,sans-serif}
 .q p{margin:4px 0 10px;font-size:14px;color:var(--mute)}
+.q ol.steps{margin:4px 0 10px;padding-left:20px;font-size:14px;line-height:1.45;color:var(--mute)}
+.q ol.steps li{margin:2px 0}
 .score{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .score button{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer;font-variant-numeric:tabular-nums}
 .score button:hover{border-color:var(--cobalt)}
@@ -85,14 +87,17 @@ pre{margin:0;font:13px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-x:au
 
 <script>
 {
+// The judge's own rubric steps (r2), copied verbatim from src/evalgate/metrics/geval_rubrics.py so raters
+// score against exactly what the judge scores against. tests/test_calibration_feedback.py checks they stay in sync.
+const RUBRIC_VERSION = "r2";
 const RUBRIC = {
-  geval_issue_recall: ["Issue recall", "Fraction of the expected issues the review reports (same defect, roughly the same place; wording can differ). Clean diff: 1 if the review raises no medium/high problem."],
-  geval_precision: ["Precision", "Real problems in the changed code ÷ all findings. Wrong, off-diff or must-not-flag findings are not real. No findings: 1 if the diff is clean, else 0.5."],
-  geval_groundedness: ["Groundedness", "Findings whose claims about the shown code are correct ÷ all findings. Proposing a fix is fine; inventing or misreading code is not. No findings: 1."]
+  geval_issue_recall: ["Issue recall", ["Read the expected output: it lists the issues a correct review MUST find (or states the diff is clean).", "For each expected issue, check whether the actual review reports the same underlying problem at roughly the same location. Wording may differ; the defect must be the same.", "If the expected output says the diff is clean, give full credit when the review reports no medium or high severity problems.", "Score = fraction of expected issues that were found. Do not reward extra findings here."]],
+  geval_precision: ["Precision", ["List every finding in the actual review.", "Using the diff in the input, decide for each finding whether it is a real problem in the changed code. A finding is NOT real if it describes code that is not in the diff, misreads the code, or is listed under 'must not flag' in the expected output.", "Style or optional suggestions labelled low/info severity are acceptable when reasonable.", "Score = real findings / total findings. A review with no findings scores 1.0 if the expected output says the diff is clean, otherwise 0.5 (silence is not wrong, but adds nothing)."]],
+  geval_groundedness: ["Groundedness", ["List every finding in the actual review, with the file and line it points to.", "For each finding, check in the diff (in the input) that the referenced code exists and that the review describes what that code does correctly. A finding that proposes a different implementation is NOT ungrounded just because the proposal is absent from the diff; judge only its claims about the existing code.", "A finding is ungrounded if it invents functions, variables, files or behaviour that the diff does not show, or misreads what the shown code does.", "Score = grounded findings / total findings. A review with no findings scores 1.0."]]
 };
 const STEPS = [0, 0.25, 0.5, 0.75, 1];
 const view = document.getElementById("view"), cells = document.getElementById("cells"), count = document.getElementById("count");
-let items = [], labels = {}, cur = 0, db = null, me = "";
+let items = [], labels = {}, labelAt = {}, cur = 0, db = null, me = "", savedMsg = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const key = (it, m) => `${it.case_id}__${m}`;
@@ -144,10 +149,10 @@ function render() {
       <div class="stack">
         <section class="panel"><h3>Model's review</h3><div class="body">${reviewHtml(it.output)}</div></section>
         <section class="panel"><h3>Your scores</h3>
-          ${it.metrics.map(m => `<div class="q"><h4>${esc((RUBRIC[m] || [m])[0])}</h4><p>${esc((RUBRIC[m] || ["", ""])[1])}</p>
+          ${it.metrics.map(m => `<div class="q"><h4>${esc((RUBRIC[m] || [m])[0])}</h4><ol class="steps">${((RUBRIC[m] || ["", []])[1]).map(t => `<li>${esc(t)}</li>`).join("")}</ol>
             <div class="score" role="group" aria-label="${esc(m)}">${STEPS.map(v =>
               `<button data-m="${esc(m)}" data-v="${v}" aria-pressed="${labels[key(it, m)] === v}">${v}</button>`).join("")}</div></div>`).join("")}
-          <div class="q"><div class="saved" id="saved"></div></div>
+          <div class="q"><div class="saved" id="saved"${savedMsg && savedMsg.err ? ' style="color:var(--hi)"' : ""}>${savedMsg ? esc(savedMsg.text) : ""}</div></div>
         </section>
       </div>
     </div>
@@ -156,19 +161,22 @@ function render() {
 
 async function save(m, v) {
   const it = items[cur], k = key(it, m), prev = labels[k];
-  labels[k] = v; render();
-  const s = document.getElementById("saved");
+  labels[k] = v; savedMsg = null; render();
   try {
-    await db.collection("labels").doc(k).set({case_id: it.case_id, metric: m, human_score: v, output_sha256: it.output_sha256, rater: me, at: new Date().toISOString()});
-    if (s) s.textContent = "Saved";
+    // One document per rater, so a second rater never overwrites the first (inter-rater agreement needs both).
+    const rater = me || "anon";
+    const at = new Date().toISOString();
+    await db.collection("labels").doc(`${k}__${rater}`).set({case_id: it.case_id, metric: m, human_score: v, output_sha256: it.output_sha256, rater, at});
+    labelAt[k] = at;
+    savedMsg = {text: `Saved ${RUBRIC[m] ? RUBRIC[m][0] : m} = ${v}`};
   } catch (e) {
-    labels[k] = prev; render();
-    const s2 = document.getElementById("saved");
-    if (s2) { s2.style.color = "var(--hi)"; s2.textContent = "Not saved: " + (e && e.code === "not_granted" ? "you can view but not score on this page" : "try again"); }
+    labels[k] = prev;
+    savedMsg = {err: true, text: "Not saved: " + (e && e.code === "not_granted" ? "you can view but not score on this page" : "try again")};
   }
+  render();
 }
 
-function go(i) { cur = Math.max(0, Math.min(items.length - 1, i)); render(); window.scrollTo({top: 0}); }
+function go(i) { cur = Math.max(0, Math.min(items.length - 1, i)); savedMsg = null; render(); window.scrollTo({top: 0}); }
 function nextUnscored() {
   for (let k = 1; k <= items.length; k++) { const i = (cur + k) % items.length; if (scored(items[i]) < items[i].metrics.length) return go(i); }
   go(cur + 1);
@@ -200,8 +208,14 @@ async function start() {
     render();
   }, () => { clearTimeout(timer); view.innerHTML = `<p class="msg">Couldn't load the cases.</p>`; });
   db.collection("labels").onSnapshot(snap => {
-    labels = {};
-    snap.docs.forEach(d => { const x = d.data(); if (x && x.human_score != null) labels[d.id] = x.human_score; });
+    // Show only this rater's scores; with several docs for one item (older ids), the newest wins.
+    labels = {}; labelAt = {};
+    snap.docs.forEach(d => {
+      const x = d.data();
+      if (!x || x.human_score == null || (x.rater || "anon") !== (me || "anon")) return;
+      const k = `${x.case_id}__${x.metric}`;
+      if (labelAt[k] == null || String(x.at || "") >= labelAt[k]) { labels[k] = x.human_score; labelAt[k] = String(x.at || ""); }
+    });
     if (items.length) render(); else renderCells();
   });
 }

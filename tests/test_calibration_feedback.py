@@ -71,6 +71,37 @@ def test_negative_kappa_is_reported_not_hidden():
     assert m["status"] == "NEEDS_WORK"
 
 
+def test_report_lists_judge_errors():
+    from evalgate.calibration import render_report
+
+    run = fake_run({"c0": 0.9, "c1": 0.8})
+    run.per_case["c1"].metrics["geval_issue_recall"] = None
+    run.per_case["c1"].reasons["geval_issue_recall"] = "JUDGE_ERROR JudgeQuotaExhausted: daily tokens"
+    run.aggregate = {"rates": {"judge_error_pct": 6.0}}
+    labels = [{"case_id": "c0", "metric": "geval_issue_recall", "output_sha256": "hc0", "human_score": 1, "rater": "a"}]
+    rep = calibrate(run, labels, {})
+    assert rep["unjudged"] == ["c1/geval_issue_recall"]
+    md = render_report(rep)
+    assert "Judge errors in this run: 6.0%" in md and "`c1/geval_issue_recall`" in md
+
+
+def test_labelling_page_shows_the_judges_exact_rubric():
+    # raters must score against the same steps as the judge, or calibration compares different questions
+    import json as _json
+    import re
+
+    from evalgate.metrics.geval_rubrics import RUBRIC_VERSION, RUBRICS
+
+    page = (ROOT / "calibration" / "labeler" / "index.html").read_text(encoding="utf-8")
+    assert f'const RUBRIC_VERSION = "{RUBRIC_VERSION}";' in page
+    keys = re.findall(r"^  (geval_\w+): \[", page, flags=re.M)
+    assert sorted(keys) == ["geval_groundedness", "geval_issue_recall", "geval_precision"]
+    for key in keys:
+        line = next(ln for ln in page.splitlines() if ln.startswith(f"  {key}: ["))
+        steps = _json.loads(line[line.index(", [") + 2:].rstrip(",").removesuffix("]") )
+        assert steps == list(RUBRICS[key].steps), key
+
+
 def test_scrub_secrets_keeps_line_count():
     text = "+key = 'sk_live_ABCDEFGHIJKLMNOP'\n+-----BEGIN RSA PRIVATE KEY-----\n+abc\n+-----END RSA PRIVATE KEY-----\n+x"
     out, hits = scrub(text)
