@@ -1,7 +1,11 @@
 # Active prompt version for the Code Review Assistant. Bump `active` in a PR to trigger the gate.
-active: v1
+active: v2
 versions:
   v1:
     system: system.v1.md
     user: user.v1.md
     notes: Initial baseline prompt.
+  v2:
+    system: system.v2.md
+    user: user.v2.md
+    notes: Diff lines are numbered (new side) so findings cite exact lines instead of counting from @@ headers.

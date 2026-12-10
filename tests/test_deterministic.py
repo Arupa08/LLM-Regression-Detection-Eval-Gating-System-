@@ -156,3 +156,42 @@ def test_stub_oracle_is_perfect_and_injection_degrades(golden):
     bad = asyncio.run(StubTarget().run(case, cfg_bad))
     _, m2, _ = deterministic.compute(case, bad, SCHEMA)
     assert m2["det_issue_recall"] == 0.0
+
+
+def test_number_diff_matches_parse_diff_on_every_golden_case():
+    # the number printed next to a line must be exactly what the line checks (det_line_ref_validity) use
+    import re
+
+    from evalgate import paths
+    from evalgate.diffutil import number_diff, parse_diff
+    from evalgate.golden.loader import read_cases
+
+    checked = 0
+    for case in read_cases(paths.GOLDEN_DIR):
+        files = parse_diff(case.input.diff)
+        numbered = number_diff(case.input.diff)
+        assert len(numbered.splitlines()) == len(case.input.diff.splitlines()), case.id
+        current = None
+        for line in numbered.splitlines():
+            if line.startswith("+++ "):
+                p = line[4:].strip()
+                current = files.get(p[2:] if p.startswith("b/") else p)
+            m = re.match(r"^ *(\d+) \| ", line)
+            if m and current is not None:
+                assert int(m.group(1)) in current.visible, (case.id, line)
+                checked += 1
+    assert checked > 1000
+
+
+def test_prompt_v1_renders_unchanged_and_v2_is_numbered():
+    from evalgate import paths
+    from evalgate.config import load_prompt
+    from evalgate.models import CaseInput, Expected, GoldenCase
+    from evalgate.targets.llm_direct import render_user_message
+
+    diff = "--- a/x.py\n+++ b/x.py\n@@ -10,2 +10,2 @@\n a = 1\n-b = {2}\n+b = {3}\n"
+    case = GoldenCase(id="t", version_added="1.0.0", category="bug", input=CaseInput(diff=diff, language="python"), expected=Expected())
+    v1 = render_user_message(load_prompt(paths.PROMPTS_DIR, "code_review", "v1").user_template, case)
+    v2 = render_user_message(load_prompt(paths.PROMPTS_DIR, "code_review", "v2").user_template, case)
+    assert diff.rstrip("\n") in v1 and "|" not in v1
+    assert "   11 | +b = {3}" in v2 and "      | -b = {2}" in v2
