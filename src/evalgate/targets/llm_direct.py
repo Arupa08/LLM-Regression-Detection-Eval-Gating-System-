@@ -21,6 +21,7 @@ from typing import Any
 
 from evalgate import paths
 from evalgate.config import Prompt, load_prompt
+from evalgate.diffutil import number_diff
 from evalgate.llm.client import schema_for_structured_output, try_json
 from evalgate.models import GoldenCase, RunConfig, TargetOutput
 
@@ -45,6 +46,7 @@ def render_user_message(template: str, case: GoldenCase) -> str:
         template.replace("{pr_description}", case.input.pr_description or "(none)")
         .replace("{language}", case.input.language)
         .replace("{context_section}", ctx)
+        .replace("{diff_numbered}", number_diff(case.input.diff) if case.input.diff.strip() else "(empty diff)")
         .replace("{diff}", case.input.diff if case.input.diff.strip() else "(empty diff)")
     )
 

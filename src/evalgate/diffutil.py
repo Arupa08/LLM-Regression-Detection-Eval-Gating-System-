@@ -53,6 +53,38 @@ def parse_diff(diff: str) -> dict[str, FileLines]:
     return files
 
 
+def number_diff(diff: str) -> str:
+    """Prefix each hunk line with its new-side line number, so a model can cite lines without counting.
+
+    Added and context lines get their number; removed lines get a blank gutter (they don't exist on the
+    new side). Headers and markers pass through unchanged. Uses the same counting as parse_diff, so a
+    number the model copies is exactly what det_line_ref_validity and det_issue_recall check against.
+    """
+    out: list[str] = []
+    new_line = 0
+    in_hunk = False
+    for raw in diff.splitlines():
+        if raw.startswith(("+++ ", "--- ")):
+            in_hunk = False
+            out.append(raw)
+            continue
+        m = _HUNK.match(raw)
+        if m:
+            new_line, in_hunk = int(m.group(1)), True
+            out.append(raw)
+            continue
+        if not in_hunk:
+            out.append(raw)
+        elif raw.startswith("-"):
+            out.append(f"{'':>5} | {raw}")
+        elif raw.startswith(("+", " ")) or raw == "":
+            out.append(f"{new_line:>5} | {raw}")
+            new_line += 1
+        else:
+            out.append(f"{'':>5} | {raw}")  # "\ No newline at end of file"
+    return "\n".join(out) + ("\n" if diff.endswith("\n") else "")
+
+
 def normalize_path(path: str) -> str:
     path = path.strip().replace("\\", "/")
     for prefix in ("a/", "b/", "./"):
