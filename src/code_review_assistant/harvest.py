@@ -19,10 +19,16 @@ _TITLE = re.compile(r"\*\*(.+?)\*\*")
 _TYPE = re.compile(r"· `\w+` · (\w+)")
 
 
-def already_collected(*candidates_dirs: Path) -> set[str]:
-    seen: set[str] = set()
+# Review-comment ids are unique across GitHub, so match on the id, not the whole URL: a row that
+# was rewritten during triage (e.g. several 👎 merged into one case) may cite it in another form.
+_COMMENT_ID = re.compile(r"discussion_r(\d+)")
+
+
+def already_collected(*candidates_dirs: Path) -> set[int]:
+    """Ids of the review comments already cited by a candidate row."""
+    seen: set[int] = set()
     for f in (f for d in candidates_dirs for f in d.glob("**/*.jsonl")):
-        seen.update(re.findall(r"https://github\.com/[^\s\"]+#discussion_r\d+", f.read_text(encoding="utf-8")))
+        seen.update(int(i) for i in _COMMENT_ID.findall(f.read_text(encoding="utf-8")))
     return seen
 
 
@@ -40,7 +46,7 @@ def harvest(gh: GitHub, repo: str, *candidates_dirs: Path) -> tuple[list[dict[st
     seen = already_collected(*candidates_dirs)
     rows, files_cache, pr_cache = [], {}, {}
     for c in mine:
-        if c.get("reactions", {}).get("-1", 0) == 0 or c["html_url"] in seen:
+        if c.get("reactions", {}).get("-1", 0) == 0 or c["id"] in seen:
             continue
         pr = int(c["pull_request_url"].rsplit("/", 1)[-1])
         if pr not in files_cache:
