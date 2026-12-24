@@ -137,6 +137,16 @@ What the numbers say:
 - The 20-case CI sample reports 43.8% recall against 62.3% on the full set. The sample is for *relative* checks: a PR against `main` on the same cases, with bootstrap CIs. The full run gives the absolute number.
 - The Groq-judged CI baseline ([`baselines/main.json`](baselines/main.json)) adds rubric scores on the sample: issue recall 0.60, actionability 0.64 and precision 0.40. Low precision means that next to the real issue the model often reports extra, unfounded ones. That is the second improvement target.
 
+## Case study: the gate blocks a prompt that looks better
+
+Three successors to `code_review@v1` were tried. All three raised exact-line issue recall on the same 30 cases, from 0.56 to as much as 0.92, and none ships:
+
+- **v2** numbered the diff lines. The CI gate blocked it: judge precision fell from 0.60 to 0.20, and the severity and actionability regressions had CIs excluding 0. Ordinary bugs were labelled "high · security", and some findings were padding.
+- **v3** added strict type definitions. That fixed the labels, but it flagged 3 of 5 correct diffs, so clean-diff pass fell from 1.00 to 0.40.
+- **v4** added rules against those false alarms. It still flagged 2 of 5 correct diffs (clean-diff pass 0.60).
+
+Recall can be bought with extra findings; the gate holds because it checks precision and clean-diff false alarms next to recall. [Full write-up](docs/case-studies/2026-12-24-prompt-v2-v4.md).
+
 ## Status
 
 | Phase | State |
