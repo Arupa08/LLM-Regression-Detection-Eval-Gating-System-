@@ -191,6 +191,12 @@ def check_metric(
             statuses.append(Status.FAIL)
             notes.append(f"above ceiling {ceiling}")
 
+    # `severity: warn` makes a metric report-only: it can WARN but never block (e.g. a judge metric
+    # that failed calibration). Same meaning as for the performance rules.
+    if rule.get("severity") == "warn" and Status.FAIL in statuses:
+        statuses = [Status.WARN if s is Status.FAIL else s for s in statuses]
+        notes.append("report-only (severity: warn)")
+
     for s in (Status.FAIL, Status.WARN, Status.IMPROVED, Status.SKIPPED):
         if s in statuses:
             chk.status = s

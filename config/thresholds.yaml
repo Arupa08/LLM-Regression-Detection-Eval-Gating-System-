@@ -33,7 +33,9 @@ metrics:
   # (placeholder floors from before any real data failed every judged run). faithfulness and
   # hallucination are report-only: they misfire on code review (see config/judge.yaml).
   answer_relevancy:      {direction: higher, max_drop: 0.05}
-  geval_groundedness:    {direction: higher, max_drop: 0.05}
+  # Report-only: failed judge calibration (Spearman 0.41 vs the rater; inconsistent on wrong
+  # explanations). See calibration/reports/2026-12-09-judge-calibration.md. Re-gate after rubric r3.
+  geval_groundedness:    {direction: higher, max_drop: 0.05, severity: warn}
   geval_issue_recall:    {direction: higher, max_drop: 0.05}
   geval_precision:       {direction: higher, max_drop: 0.05}
   geval_severity:        {direction: higher, max_drop: 0.05}
