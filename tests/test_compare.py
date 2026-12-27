@@ -191,3 +191,38 @@ def test_report_only_metric_warns_instead_of_failing(baseline):
 
 def test_groundedness_is_report_only_in_policy():
     assert POLICY["metrics"]["geval_groundedness"].get("severity") == "warn"
+
+
+def test_zero_cost_baseline_warns_instead_of_hiding_the_rise(baseline):
+    # a model priced for the first time: the baseline recorded $0, so there is no % change to gate
+    # on. It must not show a silent "+0.0%" PASS next to a cost that went up from nothing.
+    import copy
+
+    unpriced = copy.deepcopy(baseline)
+    for c in unpriced.per_case.values():
+        c.cost_usd = 0.0
+    comp = compare(unpriced, run(), POLICY)
+    chk = next(c for c in comp.perf_checks if c.name == "cost_per_case_usd")
+    assert chk.status is Status.WARN and "baseline is 0" in chk.note
+    assert comp.verdict is not Verdict.FAIL
+    # both unpriced: nothing to say
+    comp2 = compare(unpriced, unpriced, POLICY)
+    assert next(c for c in comp2.perf_checks if c.name == "cost_per_case_usd").status is Status.PASS
+
+
+def test_gated_app_model_has_a_reference_price():
+    # an unpriced app model makes the cost gate a no-op ($0 vs $0 forever)
+    models = read_yaml(ROOT / "config" / "models.yaml")
+    pricing = Pricing.load(ROOT / "config" / "pricing.yaml")
+    assert pricing.cost(models["app_model"], input_tokens=1_000_000, output_tokens=1_000_000) > 0
+    # the model the swap demo moves to must be priced too, or its cost reads as a 100% drop
+    assert pricing.cost("qwen2.5-coder:3b", input_tokens=1_000_000, output_tokens=0) > 0
+
+
+def test_small_costs_stay_readable_in_the_report():
+    from evalgate.report.markdown import _perf_value
+
+    assert _perf_value("cost_per_case_usd", 0.00011) == "$0.110 / 1k"
+    assert _perf_value("cost_per_case_usd", 0.00013) == "$0.130 / 1k"   # a +18% change stays visible
+    assert _perf_value("cost_per_case_usd", 0.031) == "$0.0310"
+    assert _perf_value("cost_per_case_usd", 0.0) == "$0.0000"

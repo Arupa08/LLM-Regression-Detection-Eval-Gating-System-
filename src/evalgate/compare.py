@@ -348,6 +348,11 @@ def compare(baseline: RunResult, candidate: RunResult, policy: dict[str, Any], l
         change = ((c - b) / b * 100) if b else 0.0
         status = Status.PASS
         notes = []
+        if not b and c > 0:
+            # A zero baseline (e.g. a model that wasn't priced yet) has no % change to gate on.
+            # Say so instead of showing a silent +0.0% next to a cost that went up from nothing.
+            status = Status.WARN
+            notes.append("baseline is 0 (unpriced?); not comparable, refresh the baseline")
         if "max_rise_pct" in rule and change > rule["max_rise_pct"] + 1e-9:
             status = Status.WARN if rule.get("severity") == "warn" else Status.FAIL
         if "abs_ceiling" in rule and c > rule["abs_ceiling"]:

@@ -67,7 +67,8 @@ def _perf_value(name: str, v: float | None) -> str:
     if name == "latency_p95_ms":
         return f"{v / 1000:.1f}s"
     if name == "cost_per_case_usd":
-        return f"${v:.4f}"
+        # small local models cost ~$0.0001 a review: per-case rounding would hide a 20% change
+        return f"${v * 1000:.3f} / 1k" if 0 < v < 0.01 else f"${v:.4f}"
     return f"{v:.0f}"
 
 

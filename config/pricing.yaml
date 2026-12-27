@@ -1,5 +1,15 @@
-# USD per 1M tokens. Local Ollama models are free (unlisted models cost 0).
-# Groq / Gemini free tiers are also $0 until you exceed their free limits.
+# USD per 1M tokens. Unlisted models cost 0. Groq / Gemini free tiers are also $0 until you
+# exceed their free limits.
+#
+# Local Ollama models are free to run, but are listed here at a hosted *reference* rate so the
+# cost-per-case gate follows token use (an unpriced model always shows $0 and can never regress).
+# Rates are Fireworks serverless tiers by model size (checked Dec 2026): <4B $0.10, 4B-16B $0.20,
+# the middle of the $0.01-$0.30 range providers charge for Qwen2.5-Coder-7B. Price a model before
+# a PR swaps to it, or its cost reads as a 100% drop.
+qwen2.5-coder:7b:  {input: 0.20, output: 0.20}
+qwen2.5-coder:3b:  {input: 0.10, output: 0.10}
+qwen2.5-coder:1.5b: {input: 0.10, output: 0.10}
+
 # USD per 1M tokens. Seeded from Anthropic list prices (Nov 2026); re-check when models change.
 # cache_read / cache_write are per 1M tokens as well.
 claude-opus-5-5:   {input: 4.00, output: 20.00, cache_read: 0.20, cache_write: 5.00}
