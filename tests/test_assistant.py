@@ -211,6 +211,26 @@ def test_harvest_tolerates_deleted_users_and_skips_pending_triage(tmp_path):
     assert harvest(gh, "o/r", tmp_path / "golden", pending)[0] == []
 
 
+def test_harvest_skips_comments_cited_by_a_merged_triage_row(tmp_path):
+    # triage may merge several 👎 into one row and rewrite the note; the comment id still counts
+    bot = MARKER + "id=abc prompt=code_review@v1 model=m -->\n🔴 **SQL injection** · `high` · security\n\nwhy"
+    gh = FakeGitHub([_comment(41, bot, down=1), _comment(42, bot, down=1), _comment(43, bot, down=1)],
+                    {5: [{"filename": "app/db.py", "status": "modified", "patch": "@@ -10,1 +10,1 @@\n-a\n+b"}]},
+                    {5: {"body": ""}})
+    merged = {"note": "Merged from 2 thumbs-down (see discussion_r41 and https://github.com/o/r/pull/5#discussion_r42)",
+              "triaged": True}
+    (tmp_path / "merged.jsonl").write_text(json.dumps(merged) + "\n")
+    rows, _ = harvest(gh, "o/r", tmp_path)
+    assert [r["note"].rsplit("discussion_r", 1)[-1] for r in rows] == ["43"]
+
+
+def test_triaged_production_feedback_is_not_collected_again():
+    # the three 👎 on demo PR #8 became cr-3402; a later harvest re-collected them (PR #17)
+    from code_review_assistant.harvest import already_collected
+
+    assert {4812863320, 4812863327, 4812863330} <= already_collected(ROOT / "golden" / "candidates")
+
+
 def test_bad_ollama_timeout_env_falls_back(monkeypatch):
     from evalgate.llm import ollama_native
 
