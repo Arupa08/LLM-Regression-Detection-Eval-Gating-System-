@@ -173,3 +173,21 @@ def test_policy_floors_from_baseline(tmp_path):
     pol = read_yaml(t)
     assert pol["metrics"]["geval_issue_recall"] == {"direction": "higher", "max_drop": 0.05, "abs_floor": 0.48}
     assert "abs_floor" not in pol["slices"]["security"]["det_issue_recall"]  # slices untouched
+
+
+def test_report_only_metric_warns_instead_of_failing(baseline):
+    # `severity: warn` on a metric rule: the same regression that blocks normally only warns
+    import copy
+
+    cand = run([{"kind": "recall_drop", "rate": 0.5}])
+    policy = copy.deepcopy(POLICY)
+    policy["metrics"]["det_issue_recall"]["severity"] = "warn"
+    policy["metrics"]["det_issue_recall"].pop("abs_floor", None)
+    comp = compare(baseline, cand, policy)
+    chk = next(m for m in comp.metric_checks if m.metric == "det_issue_recall" and m.scope == "global")
+    assert chk.status is Status.WARN and "report-only" in chk.note
+    assert statuses(comp, "det_issue_recall") is not Status.FAIL
+
+
+def test_groundedness_is_report_only_in_policy():
+    assert POLICY["metrics"]["geval_groundedness"].get("severity") == "warn"
