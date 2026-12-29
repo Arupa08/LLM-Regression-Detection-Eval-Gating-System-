@@ -1,7 +1,7 @@
 # The system under test. A PR that edits this file (or prompts/**) triggers the eval gate.
 target: llm_direct             # stub | llm_direct | http
 provider: ollama               # ollama | groq | gemini | anthropic | openai_compat
-app_model: qwen2.5-coder:7b
+app_model: qwen2.5-coder:3b
 max_tokens: 4096
 temperature: 0.0               # deterministic decoding (OpenAI-compatible providers)
 seed: 42
