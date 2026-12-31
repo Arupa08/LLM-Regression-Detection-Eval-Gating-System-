@@ -2,7 +2,7 @@
 
 Every prompt or model change is scored against a versioned golden set before it can merge. If quality, safety, format, latency or cost regress past set thresholds compared with the `main` baseline, the PR is blocked and a metric-diff comment is posted.
 
-- **Harness:** DeepEval with a pinned LLM judge. Metrics: faithfulness, answer relevancy, hallucination rate, and five G-Eval rubrics (issue recall, precision, severity, actionability, prompt-injection resistance).
+- **Harness:** DeepEval with a pinned LLM judge. Gated metrics: answer relevancy and G-Eval rubrics (issue recall, precision, severity, actionability, prompt-injection resistance, plus groundedness as report-only). DeepEval's faithfulness and hallucination run report-only: on code review they penalise correct "no findings" verdicts and obey prompt injections planted in the diff ([report](calibration/reports/2026-12-31-faithfulness-hallucination.md)).
 - **Deterministic checks:** JSON schema, line references that really exist in the diff, exact issue recall, false positives on clean diffs, refusals, truncation, latency, tokens and cost.
 - **Golden set:** 300 versioned cases. 135 come from real bugs (BugsInPy), 45 from mutations of real code, and 100 from templates covering security, performance, style and prompt injection. See the [data card](golden/README.md).
 - **Gate:** each case is compared with its own baseline result, using bootstrap 95% CIs and a noise band learned from repeats. Also gated: hard fails, per-slice rules (e.g. security recall may never drop) and PASS→FAIL case flips.
@@ -168,6 +168,6 @@ Every 3b review was still valid JSON with in-diff line numbers, so format checks
 | 5 Comparator + gate + PR comment | ✅ |
 | 6 Golden set → 300 cases | ✅ v1.0.0 (BugsInPy + mutations + templates), reproducible build |
 | 7 Docker + GitHub Actions | ✅ ci + ollama-smoke green on GitHub; full PR gate (7B on CPU, 20-case sample, Groq judge) exercised on real PRs, with merges blocked by a ruleset |
-| 8 Judge calibration | ✅ 86 items, judge vs. an LLM rater: issue recall ρ 0.93 / κ 0.93, precision ρ 0.79 (93% agreement), groundedness ρ 0.41 (needs a rubric revision). Human subset still small (11 items). [Report](calibration/reports/2026-12-09-judge-calibration.md) |
+| 8 Judge calibration | ✅ 86 items, judge vs. an LLM rater: issue recall ρ 0.93 / κ 0.93, precision ρ 0.79 (93% agreement), groundedness ρ 0.41 (needs a rubric revision). Human subset still small (11 items). [Report](calibration/reports/2026-12-09-judge-calibration.md). Stock faithfulness / hallucination checked and kept report-only: [report](calibration/reports/2026-12-31-faithfulness-hallucination.md) |
 | 9 Nightly + feedback loop | ✅ eval failures + production 👎 (`feedback-harvest.yml`) → candidates → `feedback accept` |
 | 10 Code Review Assistant | ✅ `src/code_review_assistant/` + `code-review.yml`: reviews PRs with the gated prompt/model from the base branch |
