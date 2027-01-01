@@ -1,0 +1,42 @@
+{
+  "run_id": "2027-01-01T06-13-48Z_48adc46",
+  "judge": {
+    "provider": "groq",
+    "base_url": null,
+    "api_key_env": null,
+    "temperature": 0.0,
+    "seed": 42,
+    "extra_body": {},
+    "enabled": true,
+    "model": "openai/gpt-oss-120b",
+    "judge_version": "j2",
+    "rubric_version": "r3",
+    "judge_sample": null,
+    "effort_simple": "low",
+    "effort_rubric": "medium",
+    "metrics": [
+      "geval_groundedness"
+    ]
+  },
+  "stale_labels": 0,
+  "judge_error_pct": 0.0,
+  "unjudged": [],
+  "metrics": {
+    "geval_groundedness": {
+      "n": 29,
+      "spearman": 0.57574191302769,
+      "kappa_at_current_threshold": 0.2408376963350781,
+      "current_threshold": 0.5,
+      "suggested_threshold": 0.55,
+      "kappa_at_suggested": 0.5206611570247933,
+      "kappa_defined": true,
+      "agreement": 0.8275862068965517,
+      "mae": 0.18448275862068964,
+      "inter_rater_kappa": null,
+      "n_multi_rated": 0,
+      "mean_judge": 0.896551724137931,
+      "mean_human": 0.7327586206896551,
+      "status": "NEEDS_WORK"
+    }
+  }
+}

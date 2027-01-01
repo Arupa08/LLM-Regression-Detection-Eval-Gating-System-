@@ -7,7 +7,8 @@ Workflow
   3. `evalgate calibrate report --run results/run.json`  -> agreement report + suggested thresholds
 
 Labels are tied to `output_sha256`, so a label only counts for the exact output it was
-given on. Stale labels (the output changed) are reported, not silently reused.
+given on. Stale labels (the output changed, or the metric's rubric was reworded since the label was
+given) are reported, not silently reused.
 """
 
 from __future__ import annotations
@@ -98,6 +99,7 @@ def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: i
     `outputs` maps case id -> the review text that was judged (from the run's output cache);
     raters need it to score the same thing the judge scored.
     """
+    from evalgate.metrics.geval_rubrics import RUBRIC_VERSION
     from evalgate.metrics.llm_judge import render_expected, render_input
 
     rng = np.random.default_rng(seed)
@@ -118,6 +120,7 @@ def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: i
                 continue
             rows.append({
                 "case_id": cid, "metric": m, "output_sha256": c.output_sha256, "rater": "", "human_score": None,
+                "rubric_version": RUBRIC_VERSION,
                 "input": render_input(g) if g else "", "expected": render_expected(g) if g else "",
                 "output": (outputs or {}).get(cid, ""),
                 "judge_reason_hidden": True,  # raters label blind to the judge
@@ -129,6 +132,8 @@ def make_sheet(run: RunResult, golden_by_id: dict, metrics: list[str], sample: i
 
 
 def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str, float]) -> dict[str, Any]:
+    from evalgate.metrics.geval_rubrics import label_is_current
+
     items: dict[tuple[str, str], list[dict]] = defaultdict(list)
     stale = 0
     for row in labels:
@@ -137,6 +142,9 @@ def calibrate(run: RunResult, labels: list[dict[str, Any]], case_pass: dict[str,
             continue
         if row.get("output_sha256") and row["output_sha256"] != c.output_sha256:
             stale += 1
+            continue
+        if not label_is_current(row["metric"], row.get("rubric_version")):
+            stale += 1  # scored against an older wording of this metric's rubric
             continue
         items[(row["case_id"], row["metric"])].append(row)
 

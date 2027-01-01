@@ -164,10 +164,10 @@ Every 3b review was still valid JSON with in-diff line numbers, so format checks
 | 1 Skeleton, golden loader, stub target | ✅ |
 | 2 Deterministic metrics | ✅ |
 | 3 LLM target + DeepEval judge (Ollama / Groq / Gemini / Anthropic) | ✅ live-tested against a real Ollama server in CI (`ollama-smoke`: 100% schema-valid, judge scores produced) |
-| 4 G-Eval rubrics | ✅ (rubric r1) |
+| 4 G-Eval rubrics | ✅ (rubric r3) |
 | 5 Comparator + gate + PR comment | ✅ |
 | 6 Golden set → 300 cases | ✅ v1.0.0 (BugsInPy + mutations + templates), reproducible build |
 | 7 Docker + GitHub Actions | ✅ ci + ollama-smoke green on GitHub; full PR gate (7B on CPU, 20-case sample, Groq judge) exercised on real PRs, with merges blocked by a ruleset |
-| 8 Judge calibration | ✅ 86 items, judge vs. an LLM rater: issue recall ρ 0.93 / κ 0.93, precision ρ 0.79 (93% agreement), groundedness ρ 0.41 (needs a rubric revision). Human subset still small (11 items). [Report](calibration/reports/2026-12-09-judge-calibration.md). Stock faithfulness / hallucination checked and kept report-only: [report](calibration/reports/2026-12-31-faithfulness-hallucination.md) |
+| 8 Judge calibration | ✅ 86 items, judge vs. an LLM rater: issue recall ρ 0.93 / κ 0.93, precision ρ 0.79 (93% agreement), groundedness ρ 0.41, then 0.58 after rubric r3 ([report](calibration/reports/2027-01-01-groundedness-r3.md); still report-only). Human subset still small (11 items). [Report](calibration/reports/2026-12-09-judge-calibration.md). Stock faithfulness / hallucination checked and kept report-only: [report](calibration/reports/2026-12-31-faithfulness-hallucination.md) |
 | 9 Nightly + feedback loop | ✅ eval failures + production 👎 (`feedback-harvest.yml`) → candidates → `feedback accept` |
 | 10 Code Review Assistant | ✅ `src/code_review_assistant/` + `code-review.yml`: reviews PRs with the gated prompt/model from the base branch |

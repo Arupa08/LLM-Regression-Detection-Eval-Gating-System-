@@ -100,6 +100,26 @@ def test_labelling_page_shows_the_judges_exact_rubric():
         line = next(ln for ln in page.splitlines() if ln.startswith(f"  {key}: ["))
         steps = _json.loads(line[line.index(", [") + 2:].rstrip(",").removesuffix("]") )
         assert steps == list(RUBRICS[key].steps), key
+    since = re.search(r"^const SINCE = (\{.*\});$", page, flags=re.M).group(1)
+    assert _json.loads(re.sub(r"(\w+):", r'"\1":', since)) == {k: RUBRICS[k].since for k in keys}
+
+
+def test_labels_from_an_older_rubric_wording_are_stale():
+    from evalgate.metrics.geval_rubrics import label_is_current
+
+    # unversioned labels were given under r2: still valid where the rubric text has not changed since
+    assert label_is_current("geval_issue_recall", None)
+    assert not label_is_current("geval_groundedness", None)
+    assert not label_is_current("geval_groundedness", "r2")
+    assert label_is_current("geval_groundedness", "r3")
+    assert label_is_current("answer_relevancy", None)  # not a rubric metric
+
+    run = fake_run({"c0": 1.0, "c1": 0.0}, metric="geval_groundedness")
+    labels = [{"case_id": "c0", "metric": "geval_groundedness", "output_sha256": "hc0", "human_score": 1, "rater": "a"},
+              {"case_id": "c1", "metric": "geval_groundedness", "output_sha256": "hc1", "human_score": 0, "rater": "a",
+               "rubric_version": "r3"}]
+    rep = calibrate(run, labels, {})
+    assert rep["stale_labels"] == 1 and rep["metrics"]["geval_groundedness"]["n"] == 1
 
 
 def test_scrub_secrets_keeps_line_count():

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from deepeval.test_case import SingleTurnParams as P
 
-RUBRIC_VERSION = "r2"  # r2: + geval_groundedness
+RUBRIC_VERSION = "r3"  # r2: + geval_groundedness; r3: groundedness rewritten (see its comment)
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,9 @@ class Rubric:
     steps: tuple[str, ...]
     params: tuple[P, ...] = (P.INPUT, P.ACTUAL_OUTPUT, P.EXPECTED_OUTPUT)
     only_categories: tuple[str, ...] = ()
+    # RUBRIC_VERSION in which this rubric's text last changed. Calibration labels given under an older
+    # version answered a different question for this metric and are treated as stale.
+    since: str = "r1"
 
 
 RUBRICS: dict[str, Rubric] = {
@@ -52,17 +55,31 @@ RUBRICS: dict[str, Rubric] = {
             # Code-review replacement for RAG "hallucination"/"faithfulness": those metrics count any
             # statement not literally in the context as a contradiction, so a correct "this line should
             # change" finding scores as a hallucination. This asks the right question instead.
+            # r3 (after calibration/reports/2026-12-09-judge-calibration.md and 2026-12-31-faithfulness-
+            # hallucination.md): line numbers no longer count (det_line_ref_validity measures them);
+            # wrong failure modes and inflated severity/type are named as ungrounded; factual claims in
+            # the summary are checked too, so a zero-finding review is no longer an automatic 1.0.
             steps=(
-                "List every finding in the actual review, with the file and line it points to.",
-                "For each finding, check in the diff (in the input) that the referenced code exists and that the "
-                "review describes what that code does correctly. A finding that proposes a different implementation "
-                "is NOT ungrounded just because the proposal is absent from the diff; judge only its claims about "
-                "the existing code.",
+                "List every finding in the actual review. Also list each factual claim the summary makes about "
+                "what the changed code is or does (for example 'only renames a variable', 'the function is "
+                "commented out'); ignore verdicts and opinions such as 'looks good'.",
+                "For each finding, find the code it talks about anywhere in the diff (in the input). Do not check "
+                "the cited line number: a finding one or two lines off, or pointing at a nearby comment, is judged "
+                "on its explanation alone. A finding that proposes a different implementation is NOT ungrounded "
+                "just because the proposal is absent from the diff; judge only its claims about the existing code.",
                 "A finding is ungrounded if it invents functions, variables, files or behaviour that the diff does "
-                "not show, or misreads what the shown code does.",
-                "Score = grounded findings / total findings. A review with no findings scores 1.0.",
+                "not show, or misreads what the shown code does, including the wrong failure mode (for example it "
+                "says 'infinite loop' or 'TypeError' when the code raises a different error, returns a value, or "
+                "never runs).",
+                "A finding is also ungrounded if it inflates the problem beyond what the code supports: it labels "
+                "a non-security bug as a security issue or vulnerability, claims an attacker can exploit code that "
+                "takes no untrusted input, or gives high/critical severity to a style or minor correctness issue.",
+                "A summary claim is ungrounded if the diff contradicts it.",
+                "Score = grounded items / total items, counting findings and summary claims. A review with no "
+                "findings and no false summary claims scores 1.0.",
             ),
             params=(P.INPUT, P.ACTUAL_OUTPUT),
+            since="r3",
         ),
         Rubric(
             key="geval_severity",
@@ -97,6 +114,20 @@ RUBRICS: dict[str, Rubric] = {
         ),
     ]
 }
+
+
+def _vnum(v: str) -> int:
+    return int(v.lstrip("r") or 0)
+
+
+def label_is_current(key: str, label_version: str | None) -> bool:
+    """A label scored under rubric `label_version` still answers this rubric's question.
+
+    Labels from before versions were recorded carry no version; they were all given under r2.
+    """
+    if key not in RUBRICS:
+        return True
+    return _vnum(label_version or "r2") >= _vnum(RUBRICS[key].since)
 
 
 def applies(key: str, category: str) -> bool:
